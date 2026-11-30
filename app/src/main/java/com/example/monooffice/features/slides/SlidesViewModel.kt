@@ -1,5 +1,7 @@
 package com.example.monooffice.features.slides
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -10,8 +12,11 @@ import com.example.monooffice.engines.monoslide.SlideDeckTheme
 import com.example.monooffice.engines.monoslide.SlideElementKind
 import com.example.monooffice.engines.monoslide.SlideElementModel
 import com.example.monooffice.engines.monoslide.SlideLayoutPreset
+import com.example.monooffice.engines.monoslide.SlideMasterConfig
+import com.example.monooffice.engines.monoslide.SlidePdfExporter
 import com.example.monooffice.engines.monoslide.SlideTransitionType
 import com.example.monooffice.engines.monoslide.defaultElementsForLayout
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +24,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 
 enum class SlidesRibbonTab(val label: String) {
     HOME("Home"),
@@ -33,10 +42,12 @@ data class SlidesUiState(
     val activeSlideIndex: Int = 0,
     val selectedElementId: String? = null,
     val activeTab: SlidesRibbonTab = SlidesRibbonTab.HOME,
+    val ribbonExpanded: Boolean = true,
     val isPresenting: Boolean = false,
     val presenterSlideIndex: Int = 0,
     val showNotes: Boolean = false,
-    val saveLabel: String = "Saved locally"
+    val saveLabel: String = "Saved locally",
+    val statusMessage: String? = null
 )
 
 class SlidesViewModel(
@@ -65,6 +76,14 @@ class SlidesViewModel(
 
     fun selectTab(tab: SlidesRibbonTab) {
         _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun toggleRibbonExpanded() {
+        _uiState.update { it.copy(ribbonExpanded = !it.ribbonExpanded) }
+    }
+
+    fun dismissStatus() {
+        _uiState.update { it.copy(statusMessage = null) }
     }
 
     fun selectSlide(index: Int) {
@@ -153,11 +172,53 @@ class SlidesViewModel(
                 xRatio = 0.10f, yRatio = 0.50f, wRatio = 0.80f, hRatio = 0.04f,
                 fillColorHex = deck.theme.accentHex
             )
+            SlideElementKind.IMAGE -> SlideElementModel(
+                kind = SlideElementKind.IMAGE,
+                xRatio = 0.25f, yRatio = 0.28f, wRatio = 0.50f, hRatio = 0.45f,
+                text = "Image"
+            )
         }
         val slides = deck.slides.toMutableList().apply {
             set(idx, slide.copy(elements = slide.elements + element))
         }
         updateDeck(deck.copy(slides = slides), selectedElemId = element.id)
+    }
+
+    fun insertImageFromUri(context: Context, uri: Uri) {
+        val state = _uiState.value
+        val deck = state.deck ?: return
+        val idx = state.activeSlideIndex
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val dir = File(context.filesDir, "mono_media").apply { mkdirs() }
+                val out = File(dir, "slide_${UUID.randomUUID()}.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(out).use { fos -> input.copyTo(fos) }
+                } ?: error("Cannot read image")
+                out.absolutePath
+            }.onSuccess { path ->
+                withContext(Dispatchers.Main) {
+                    val latestDeck = _uiState.value.deck ?: deck
+                    val slide = latestDeck.slides.getOrNull(idx) ?: return@withContext
+                    val elem = SlideElementModel(
+                        kind = SlideElementKind.IMAGE,
+                        xRatio = 0.22f,
+                        yRatio = 0.24f,
+                        wRatio = 0.56f,
+                        hRatio = 0.50f,
+                        imagePath = path
+                    )
+                    val slides = latestDeck.slides.toMutableList().apply {
+                        set(idx, slide.copy(elements = slide.elements + elem))
+                    }
+                    updateDeck(latestDeck.copy(slides = slides), selectedElemId = elem.id)
+                }
+            }.onFailure { err ->
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(statusMessage = "Image failed: ${err.message}") }
+                }
+            }
+        }
     }
 
     fun updateSelectedElement(transform: (SlideElementModel) -> SlideElementModel) {
@@ -217,6 +278,57 @@ class SlidesViewModel(
 
     fun toggleNotesPanel() {
         _uiState.update { it.copy(showNotes = !it.showNotes) }
+    }
+
+    fun updateMaster(master: SlideMasterConfig) {
+        val deck = _uiState.value.deck ?: return
+        updateDeck(deck.copy(master = master))
+    }
+
+    fun toggleSlideHidden(index: Int) {
+        val deck = _uiState.value.deck ?: return
+        val slide = deck.slides.getOrNull(index) ?: return
+        val slides = deck.slides.toMutableList().apply {
+            set(index, slide.copy(isHidden = !slide.isHidden))
+        }
+        updateDeck(deck.copy(slides = slides))
+    }
+
+    fun reorderSlide(fromIndex: Int, toIndex: Int) {
+        val deck = _uiState.value.deck ?: return
+        if (fromIndex !in deck.slides.indices || toIndex !in deck.slides.indices || fromIndex == toIndex) return
+        val slides = deck.slides.toMutableList()
+        val moved = slides.removeAt(fromIndex)
+        slides.add(toIndex, moved)
+        updateDeck(deck.copy(slides = slides), activeIndex = toIndex)
+    }
+
+    fun updateSlideDuration(index: Int, durationSeconds: Int) {
+        val deck = _uiState.value.deck ?: return
+        val slide = deck.slides.getOrNull(index) ?: return
+        val slides = deck.slides.toMutableList().apply {
+            set(index, slide.copy(durationSeconds = durationSeconds.coerceAtLeast(0)))
+        }
+        updateDeck(deck.copy(slides = slides))
+    }
+
+    fun exportDeckToPdf(context: Context, uri: Uri, includeNotes: Boolean) {
+        val deck = _uiState.value.deck ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    SlidePdfExporter.exportDeckToPdf(deck, out, includeNotes = includeNotes)
+                } ?: error("Cannot open output destination")
+            }.onSuccess {
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(statusMessage = "Exported presentation to PDF") }
+                }
+            }.onFailure { err ->
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(statusMessage = "PDF export failed: ${err.message}") }
+                }
+            }
+        }
     }
 
     fun startPresentation() {

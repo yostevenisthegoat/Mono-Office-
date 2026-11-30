@@ -1,6 +1,8 @@
 package com.example.monooffice.core.designsystem
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,10 +12,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
@@ -28,9 +33,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -53,9 +61,11 @@ fun MonoSurfaceCard(
     val shape = RoundedCornerShape(style.cardRadius)
     Surface(
         modifier = modifier
+            .clip(shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         shape = shape,
         color = bg,
+        tonalElevation = if (elevated) 2.dp else 0.dp,
         border = BorderStroke(1.dp, borderColor ?: colors.border)
     ) {
         Column(content = content)
@@ -65,7 +75,7 @@ fun MonoSurfaceCard(
 @Composable
 fun MonoLogoMark(
     modifier: Modifier = Modifier,
-    size: Dp = 28.dp
+    size: Dp = 30.dp
 ) {
     val colors = LocalMonoColors.current
     val style = LocalMonoStyle.current
@@ -74,7 +84,11 @@ fun MonoLogoMark(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(colors.elevatedSurface)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(colors.elevatedSurface, colors.accentSubtle)
+                )
+            )
             .border(1.dp, colors.borderStrong, shape),
         contentAlignment = Alignment.Center
     ) {
@@ -96,13 +110,16 @@ fun MonoTagChip(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalMonoColors.current
+    val style = LocalMonoStyle.current
     val fg = accent ?: colors.secondaryText
+    val chipRadius = (style.buttonRadius * 0.7f).coerceAtLeast(3.dp)
+    val shape = RoundedCornerShape(chipRadius)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(fg.copy(alpha = 0.12f))
-            .border(1.dp, fg.copy(alpha = 0.28f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(shape)
+            .background(fg.copy(alpha = 0.13f))
+            .border(1.dp, fg.copy(alpha = 0.28f), shape)
+            .padding(horizontal = 7.dp, vertical = 2.dp)
     ) {
         Text(
             text = label,
@@ -119,13 +136,13 @@ fun MonoOfflineBadge(modifier: Modifier = Modifier) {
     val colors = LocalMonoColors.current
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(CircleShape)
             .background(colors.elevatedSurface)
-            .border(1.dp, colors.border, RoundedCornerShape(4.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .border(1.dp, colors.borderStrong, CircleShape)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
             .semantics { contentDescription = "100 percent local offline storage mode" },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Icon(
             imageVector = Icons.Outlined.Lock,
@@ -136,7 +153,7 @@ fun MonoOfflineBadge(modifier: Modifier = Modifier) {
         Text(
             text = "LOCAL ONLY",
             style = MaterialTheme.typography.labelSmall,
-            color = colors.secondaryText
+            color = colors.primaryText
         )
     }
 }
@@ -184,31 +201,50 @@ fun MonoEmptyState(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    actionTestTag: String = "empty_state_action"
+    actionTestTag: String = "empty_state_action",
+    @DrawableRes illustrationResId: Int? = null
 ) {
     val colors = LocalMonoColors.current
     val style = LocalMonoStyle.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(28.dp),
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(style.cardRadius))
-                .background(colors.elevatedSurface)
-                .border(1.dp, colors.border, RoundedCornerShape(style.cardRadius)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = colors.secondaryText,
-                modifier = Modifier.size(28.dp)
-            )
+        if (illustrationResId != null) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 220.dp)
+                    .fillMaxWidth(0.65f)
+                    .aspectRatio(4f / 3f)
+                    .clip(RoundedCornerShape(style.cardRadius))
+                    .border(1.dp, colors.borderStrong, RoundedCornerShape(style.cardRadius))
+            ) {
+                Image(
+                    painter = painterResource(id = illustrationResId),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(style.cardRadius))
+                    .background(colors.elevatedSurface)
+                    .border(1.dp, colors.borderStrong, RoundedCornerShape(style.cardRadius)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(16.dp))
         Text(

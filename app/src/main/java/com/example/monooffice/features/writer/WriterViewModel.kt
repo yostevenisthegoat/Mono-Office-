@@ -7,6 +7,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.monooffice.core.database.MonoRepository
+import com.example.monooffice.core.database.SuiteRepository
+import com.example.monooffice.core.model.DocumentMetadata
+import com.example.monooffice.core.model.MonoDocumentType
 import com.example.monooffice.core.model.VersionRecord
 import com.example.monooffice.engines.monodoc.ActiveFormatState
 import com.example.monooffice.engines.monodoc.DocAlignment
@@ -14,9 +17,11 @@ import com.example.monooffice.engines.monodoc.DocBlock
 import com.example.monooffice.engines.monodoc.DocBlockKind
 import com.example.monooffice.engines.monodoc.DocComment
 import com.example.monooffice.engines.monodoc.DocFontFamily
+import com.example.monooffice.engines.monodoc.DocFootnote
 import com.example.monooffice.engines.monodoc.DocStats
 import com.example.monooffice.engines.monodoc.FindResult
 import com.example.monooffice.engines.monodoc.ListStyleType
+import com.example.monooffice.engines.monodoc.MailMergeEngine
 import com.example.monooffice.engines.monodoc.MonoDocDocument
 import com.example.monooffice.engines.monodoc.MonoDocEngine
 import com.example.monooffice.engines.monodoc.PageMargins
@@ -24,6 +29,8 @@ import com.example.monooffice.engines.monodoc.PageOrientation
 import com.example.monooffice.engines.monodoc.PageSizePreset
 import com.example.monooffice.engines.monodoc.ParagraphStyleType
 import com.example.monooffice.engines.monodoc.TextSpanRun
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -66,6 +73,7 @@ data class WriterUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val activeTab: WriterRibbonTab = WriterRibbonTab.HOME,
+    val ribbonExpanded: Boolean = true,
     val focusMode: Boolean = false,
     val printLayout: Boolean = true,
     val zoom: Float = 1.0f,
@@ -79,7 +87,8 @@ data class WriterUiState(
 
 class WriterViewModel(
     private val docId: String,
-    private val repository: MonoRepository
+    private val repository: MonoRepository,
+    private val suiteRepository: SuiteRepository? = null
 ) : ViewModel() {
 
     private val engine: MonoDocEngine = repository.docEngine
@@ -87,6 +96,10 @@ class WriterViewModel(
     val uiState: StateFlow<WriterUiState> = _uiState.asStateFlow()
 
     val versions: StateFlow<List<VersionRecord>> = repository.observeVersions(docId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val sheetDocuments: StateFlow<List<DocumentMetadata>> = repository.activeDocuments
+        .map { docs -> docs.filter { it.type == MonoDocumentType.SHEETS } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var autosaveJob: Job? = null
@@ -119,6 +132,10 @@ class WriterViewModel(
 
     fun selectTab(tab: WriterRibbonTab) {
         _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun toggleRibbonExpanded() {
+        _uiState.update { it.copy(ribbonExpanded = !it.ribbonExpanded) }
     }
 
     fun setFocusMode(enabled: Boolean) {
@@ -218,7 +235,10 @@ class WriterViewModel(
         )
         val updatedBlocks = current.blocks.toMutableList()
         updatedBlocks[idx] = oldBlock.copy(text = newText, runs = newRuns)
-        val updatedDoc = current.copy(blocks = updatedBlocks)
+        var updatedDoc = current.copy(blocks = updatedBlocks)
+        if (updatedDoc.trackChangesEnabled) {
+            updatedDoc = engine.recordRevision(updatedDoc, blockId, oldBlock.text, newText)
+        }
         _uiState.update { state ->
             val nextSelections = state.selections.toMutableMap().apply { put(blockId, newSelection) }
             state.copy(
@@ -391,6 +411,151 @@ class WriterViewModel(
         applyDocumentMutation(doc.copy(comments = updated))
     }
 
+    fun toggleTrackChanges() {
+        val doc = _uiState.value.doc ?: return
+        val next = !doc.trackChangesEnabled
+        applyDocumentMutation(
+            doc.copy(trackChangesEnabled = next),
+            banner = if (next) "Track Changes enabled" else "Track Changes paused"
+        )
+    }
+
+    fun acceptRevision(revId: String) {
+        val doc = _uiState.value.doc ?: return
+        engine.recordUndo(doc)
+        applyDocumentMutation(engine.acceptRevision(doc, revId), banner = "Revision accepted")
+    }
+
+    fun rejectRevision(revId: String) {
+        val doc = _uiState.value.doc ?: return
+        engine.recordUndo(doc)
+        applyDocumentMutation(engine.rejectRevision(doc, revId), banner = "Revision rejected & reverted")
+    }
+
+    fun acceptAllRevisions() {
+        val doc = _uiState.value.doc ?: return
+        engine.recordUndo(doc)
+        applyDocumentMutation(engine.acceptAllRevisions(doc), banner = "Accepted all pending changes")
+    }
+
+    fun rejectAllRevisions() {
+        val doc = _uiState.value.doc ?: return
+        engine.recordUndo(doc)
+        applyDocumentMutation(engine.rejectAllRevisions(doc), banner = "Rejected all pending changes")
+    }
+
+    fun updateWatermark(watermark: String) {
+        val doc = _uiState.value.doc ?: return
+        engine.recordUndo(doc)
+        applyDocumentMutation(doc.copy(watermarkText = watermark.trim()), banner = "Watermark updated")
+    }
+
+    fun addFootnote(text: String, isEndnote: Boolean) {
+        val doc = _uiState.value.doc ?: return
+        if (text.isBlank()) return
+        val blockId = _uiState.value.activeBlockId ?: doc.blocks.first().id
+        engine.recordUndo(doc)
+        val nextNum = (doc.footnotes.maxOfOrNull { it.number } ?: 0) + 1
+        val note = DocFootnote(
+            number = nextNum,
+            blockId = blockId,
+            text = text.trim(),
+            isEndnote = isEndnote
+        )
+        applyDocumentMutation(
+            doc.copy(footnotes = doc.footnotes + note),
+            banner = if (isEndnote) "Endnote [$nextNum] added" else "Footnote [$nextNum] added"
+        )
+    }
+
+    fun deleteFootnote(noteId: String) {
+        val doc = _uiState.value.doc ?: return
+        engine.recordUndo(doc)
+        val remaining = doc.footnotes.filterNot { it.id == noteId }
+            .mapIndexed { i, fn -> fn.copy(number = i + 1) }
+        applyDocumentMutation(doc.copy(footnotes = remaining))
+    }
+
+    fun insertTableOfContents() {
+        val doc = _uiState.value.doc ?: return
+        engine.recordUndo(doc)
+        val tocBlocks = engine.generateTocBlocks(doc)
+        val updated = doc.copy(blocks = tocBlocks + doc.blocks)
+        applyDocumentMutation(updated, banner = "Table of Contents inserted at top")
+    }
+
+    fun insertImageFromUri(context: Context, uri: Uri, caption: String = "") {
+        val doc = _uiState.value.doc ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val mediaDir = File(context.filesDir, "mono_media").apply { mkdirs() }
+                val outFile = File(mediaDir, "doc_${UUID.randomUUID()}.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                } ?: error("Unable to read image")
+                outFile.absolutePath
+            }.onSuccess { path ->
+                withContext(Dispatchers.Main) {
+                    insertBlockAfterCurrent(
+                        DocBlock(
+                            kind = DocBlockKind.IMAGE,
+                            imagePath = path,
+                            imageCaption = caption
+                        )
+                    )
+                    _uiState.update { it.copy(bannerMessage = "Image embedded in document") }
+                }
+            }.onFailure { err ->
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(bannerMessage = "Image import failed: ${err.message}") }
+                }
+            }
+        }
+    }
+
+    fun updateImageBlock(blockId: String, caption: String, widthPercent: Float) {
+        val doc = _uiState.value.doc ?: return
+        if (doc.readOnly) return
+        engine.recordUndo(doc)
+        val updated = doc.blocks.map {
+            if (it.id == blockId) it.copy(imageCaption = caption, imageWidthPercent = widthPercent.coerceIn(0.3f, 1.0f))
+            else it
+        }
+        applyDocumentMutation(doc.copy(blocks = updated))
+    }
+
+    suspend fun loadSheetMergeRows(sheetDocId: String): List<Map<String, String>> = withContext(Dispatchers.IO) {
+        val wb = repository.loadWorkbook(sheetDocId) ?: return@withContext emptyList()
+        val sheet = wb.sheets.firstOrNull() ?: return@withContext emptyList()
+        MailMergeEngine.rowsFromWorksheet(sheet)
+    }
+
+    suspend fun loadContactMergeRows(): List<Map<String, String>> = withContext(Dispatchers.IO) {
+        val contacts = suiteRepository?.allContacts?.firstOrNull().orEmpty()
+        MailMergeEngine.rowsFromContacts(contacts)
+    }
+
+    fun exportMailMergePdf(context: Context, uri: Uri, rows: List<Map<String, String>>) {
+        val doc = _uiState.value.doc ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    MailMergeEngine.mergeToPdf(doc, rows, out, engine)
+                } ?: error("Cannot open output PDF")
+            }.onSuccess {
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(bannerMessage = "Mail Merge PDF exported (${rows.size} record(s))")
+                    }
+                }
+            }.onFailure { err ->
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(bannerMessage = "Mail Merge failed: ${err.message}") }
+                }
+            }
+        }
+    }
+
     fun undo() {
         val current = _uiState.value.doc ?: return
         val prev = engine.undo(current) ?: return
@@ -491,11 +656,12 @@ class WriterViewModel(
 
     class Factory(
         private val docId: String,
-        private val repository: MonoRepository
+        private val repository: MonoRepository,
+        private val suiteRepository: SuiteRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return WriterViewModel(docId, repository) as T
+            return WriterViewModel(docId, repository, suiteRepository) as T
         }
     }
 }

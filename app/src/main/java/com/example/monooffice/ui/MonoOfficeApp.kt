@@ -71,11 +71,14 @@ import com.example.monooffice.core.designsystem.MonoLogoMark
 import com.example.monooffice.core.designsystem.MonoOfficeTheme
 import com.example.monooffice.core.model.DocumentMetadata
 import com.example.monooffice.core.model.MonoDocumentType
+import com.example.monooffice.features.clipchamp.MonoClipchampScreen
 import com.example.monooffice.features.files.FilesScreen
 import com.example.monooffice.features.home.DashboardFilter
 import com.example.monooffice.features.home.DashboardScreen
 import com.example.monooffice.features.home.DashboardViewModel
 import com.example.monooffice.features.launcher.AppLauncherScreen
+import com.example.monooffice.features.lens.MonoLensScreen
+import com.example.monooffice.features.lists.MonoListsScreen
 import com.example.monooffice.features.math.MathScreen
 import com.example.monooffice.features.notebook.NotebookScreen
 import com.example.monooffice.features.pdf.PdfViewerScreen
@@ -184,6 +187,9 @@ fun MonoOfficeApp(container: MonoAppContainer) {
                 "database" -> navController.navigate("database")
                 "automate" -> navController.navigate("automate")
                 "loop" -> navController.navigate("loop")
+                "lens" -> navController.navigate("lens")
+                "lists" -> navController.navigate("lists")
+                "clipchamp" -> navController.navigate("clipchamp")
                 "files" -> Unit
             }
         }
@@ -228,7 +234,7 @@ fun MonoOfficeApp(container: MonoAppContainer) {
                                             MonoLogoMark()
                                             Column {
                                                 Text("MonoOffice", style = MaterialTheme.typography.titleMedium, color = colors.primaryText)
-                                                Text("v1.0.0 • Local", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                                                Text("v2.0.0 • Local", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
                                             }
                                         }
                                         HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 6.dp))
@@ -365,7 +371,7 @@ fun MonoOfficeApp(container: MonoAppContainer) {
                 val docId = entry.arguments?.getString("docId") ?: return@composable
                 val vm: WriterViewModel = viewModel(
                     key = "writer_$docId",
-                    factory = WriterViewModel.Factory(docId, container.repository)
+                    factory = WriterViewModel.Factory(docId, container.repository, container.suiteRepository)
                 )
                 Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     WriterScreen(
@@ -439,6 +445,7 @@ fun MonoOfficeApp(container: MonoAppContainer) {
                 Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     PdfViewerScreen(
                         initialUri = pendingPdfUri,
+                        suiteRepository = container.suiteRepository,
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }
@@ -568,6 +575,31 @@ fun MonoOfficeApp(container: MonoAppContainer) {
                 Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     LoopScreen(
                         suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("lens") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    MonoLensScreen(
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("lists") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    MonoListsScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("clipchamp") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    MonoClipchampScreen(
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }

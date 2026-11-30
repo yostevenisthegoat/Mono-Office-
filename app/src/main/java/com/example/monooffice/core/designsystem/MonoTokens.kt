@@ -21,9 +21,9 @@ enum class ThemeSurfaceStyle(val label: String) {
 }
 
 enum class CornerStyle(val label: String, val cardRadiusDp: Float, val buttonRadiusDp: Float) {
-    SHARP("Sharp", 2f, 2f),
-    BALANCED("Balanced", 8f, 6f),
-    SOFT("Soft", 14f, 10f)
+    SHARP("Sharp", 4f, 4f),
+    BALANCED("Balanced", 14f, 10f),
+    SOFT("Soft", 20f, 14f)
 }
 
 enum class UiDensity(val label: String, val paddingMultiplier: Float) {
@@ -127,8 +127,8 @@ data class MonoColors(
 
 @Immutable
 data class MonoStyleSpec(
-    val cardRadius: Dp = 8.dp,
-    val buttonRadius: Dp = 6.dp,
+    val cardRadius: Dp = 14.dp,
+    val buttonRadius: Dp = 10.dp,
     val densityMultiplier: Float = 1.0f
 )
 
@@ -155,12 +155,12 @@ fun buildMonoColors(
         val isHc = surfaceStyle == ThemeSurfaceStyle.HIGH_CONTRAST
         MonoColors(
             isDark = true,
-            background = if (isOled || isHc) Color(0xFF000000) else Color(0xFF101010),
-            secondaryBackground = if (isOled) Color(0xFF0A0A0A) else Color(0xFF161616),
-            surface = if (isOled) Color(0xFF121212) else Color(0xFF1A1A1A),
-            elevatedSurface = if (isOled) Color(0xFF1C1C1C) else Color(0xFF242424),
-            border = if (isHc) Color(0xFF707070) else Color(0xFF383838),
-            borderStrong = if (isHc) Color(0xFFA0A0A0) else Color(0xFF525252),
+            background = if (isOled || isHc) Color(0xFF000000) else Color(0xFF111216),
+            secondaryBackground = if (isOled) Color(0xFF0A0A0A) else Color(0xFF171920),
+            surface = if (isOled) Color(0xFF121212) else Color(0xFF1B1D24),
+            elevatedSurface = if (isOled) Color(0xFF1C1C1C) else Color(0xFF232630),
+            border = if (isHc) Color(0xFF707070) else Color(0xFF2E323E),
+            borderStrong = if (isHc) Color(0xFFA0A0A0) else Color(0xFF474D5F),
             primaryText = Color(0xFFF5F5F5),
             secondaryText = if (isHc) Color(0xFFD0D0D0) else Color(0xFFA0A0A0),
             disabledText = Color(0xFF666666),

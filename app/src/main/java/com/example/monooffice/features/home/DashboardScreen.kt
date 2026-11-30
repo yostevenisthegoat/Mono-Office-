@@ -2,6 +2,7 @@ package com.example.monooffice.features.home
 
 import android.text.format.Formatter
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,14 +69,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.monooffice.core.designsystem.LocalMonoColors
+import com.example.monooffice.core.designsystem.LocalMonoStyle
 import com.example.monooffice.core.designsystem.MonoCodeFont
 import com.example.monooffice.core.designsystem.MonoEmptyState
 import com.example.monooffice.core.designsystem.MonoOfflineBadge
@@ -113,6 +119,7 @@ fun DashboardScreen(
     onDismissBanner: () -> Unit
 ) {
     val colors = LocalMonoColors.current
+    val style = LocalMonoStyle.current
     val context = LocalContext.current
 
     var createDialogType by remember { mutableStateOf<MonoDocumentType?>(null) }
@@ -211,12 +218,12 @@ fun DashboardScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(style.buttonRadius)
             )
 
             Box {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(style.buttonRadius),
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier
@@ -242,7 +249,7 @@ fun DashboardScreen(
             }
 
             Surface(
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(style.buttonRadius),
                 color = colors.surface,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier
@@ -370,26 +377,65 @@ fun DashboardScreen(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        // Local Storage Mini Summary on Home
-        if (activeFilter == DashboardFilter.HOME) {
-            MonoSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+        // Modern Visual Studio Banner + Storage Summary on Home
+        if (activeFilter == DashboardFilter.HOME && state.searchQuery.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .clip(RoundedCornerShape(style.cardRadius))
+                    .border(1.dp, colors.borderStrong, RoundedCornerShape(style.cardRadius))
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_workspace_hero),
+                    contentDescription = "MonoOffice Workspace Banner",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xE60E1015),
+                                    Color(0x990E1015),
+                                    Color(0x440E1015)
+                                )
+                            )
+                        )
+                )
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "${state.storageOverview.documentCount} local document(s)",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.primaryText
-                    )
-                    Text(
-                        text = Formatter.formatShortFileSize(context, state.storageOverview.totalBytes),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoCodeFont),
-                        color = colors.secondaryText
-                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "MonoOffice v1.1 Studio",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFF5F7FA)
+                        )
+                        Text(
+                            text = "${state.storageOverview.documentCount} local document(s) • 20 offline apps",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFD0D5E0)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(style.buttonRadius),
+                        color = Color(0xCC1B1E26),
+                        border = BorderStroke(1.dp, Color(0x55FFFFFF))
+                    ) {
+                        Text(
+                            text = Formatter.formatShortFileSize(context, state.storageOverview.totalBytes),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoCodeFont),
+                            color = Color(0xFFF5F7FA),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -414,7 +460,8 @@ fun DashboardScreen(
                     onAction = if (activeFilter == DashboardFilter.HOME || activeFilter == DashboardFilter.RECENT) {
                         { createDialogType = MonoDocumentType.WRITER }
                     } else null,
-                    actionTestTag = "empty_new_doc_button"
+                    actionTestTag = "empty_new_doc_button",
+                    illustrationResId = if (activeFilter == DashboardFilter.HOME && state.searchQuery.isEmpty()) R.drawable.img_empty_workspace else null
                 )
             }
         } else if (isGridView) {
@@ -521,10 +568,11 @@ private fun QuickCreateCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val style = LocalMonoStyle.current
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(style.buttonRadius))
                         .background(accent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -564,6 +612,7 @@ fun DocumentListRow(
     onDeleteForever: () -> Unit
 ) {
     val colors = LocalMonoColors.current
+    val style = LocalMonoStyle.current
     val context = LocalContext.current
     var menuOpen by remember { mutableStateOf(false) }
     val accent = accentForType(doc.type)
@@ -582,8 +631,8 @@ fun DocumentListRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(style.buttonRadius))
                     .background(accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {

@@ -1,13 +1,16 @@
 package com.example.monooffice.engines.monodoc
 
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.Xml
+import java.io.File
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import org.xmlpull.v1.XmlPullParser
@@ -110,6 +113,13 @@ class MonoDocEngine {
                             val t = cell.trim()
                             if (t.isNotEmpty()) words += t.split(Regex("\\s+")).size
                         }
+                    }
+                }
+                DocBlockKind.IMAGE -> {
+                    paras++
+                    if (block.imageCaption.isNotBlank()) {
+                        chars += block.imageCaption.length
+                        words += block.imageCaption.trim().split(Regex("\\s+")).size
                     }
                 }
                 DocBlockKind.PAGE_BREAK -> pageBreaks++
@@ -350,8 +360,19 @@ class MonoDocEngine {
                         sb.append(row.joinToString("\t")).append('\n')
                     }
                 }
+                DocBlockKind.IMAGE -> {
+                    val caption = block.imageCaption.ifBlank { "Image" }
+                    sb.append("[Image: ").append(caption).append("]\n")
+                }
                 DocBlockKind.DIVIDER -> sb.append("---\n")
                 DocBlockKind.PAGE_BREAK -> sb.append("\n=== Page Break ===\n\n")
+            }
+        }
+        if (doc.footnotes.isNotEmpty()) {
+            sb.append("\nNotes:\n")
+            doc.footnotes.sortedBy { it.number }.forEach { fn ->
+                val tag = if (fn.isEndnote) "Endnote" else "Footnote"
+                sb.append("[$tag ${fn.number}] ${fn.text}\n")
             }
         }
         return sb.toString().trimEnd()
@@ -390,9 +411,21 @@ class MonoDocEngine {
                     }
                     sb.append('\n')
                 }
+                DocBlockKind.IMAGE -> {
+                    val alt = block.imageCaption.ifBlank { "Embedded Image" }
+                    val path = block.imagePath ?: ""
+                    sb.append("![").append(alt).append("](").append(path).append(")\n\n")
+                }
                 DocBlockKind.DIVIDER -> sb.append("---\n\n")
                 DocBlockKind.PAGE_BREAK -> sb.append("\n---\n\n")
             }
+        }
+        if (doc.footnotes.isNotEmpty()) {
+            sb.append("---\n\n")
+            doc.footnotes.sortedBy { it.number }.forEach { fn ->
+                sb.append("[^${fn.number}]: ${fn.text}\n")
+            }
+            sb.append('\n')
         }
         return sb.toString()
     }
@@ -438,8 +471,18 @@ class MonoDocEngine {
                         }
                         append("</table:table>")
                     }
+                    DocBlockKind.IMAGE -> {
+                        val label = block.imageCaption.ifBlank { "Image" }
+                        append("<text:p>[${escapeXml(label)}]</text:p>")
+                    }
                     DocBlockKind.DIVIDER -> append("<text:p>---</text:p>")
                     DocBlockKind.PAGE_BREAK -> append("<text:p/>")
+                }
+            }
+            if (doc.footnotes.isNotEmpty()) {
+                append("<text:p>---</text:p>")
+                doc.footnotes.sortedBy { it.number }.forEach { fn ->
+                    append("<text:p>[${fn.number}] ${escapeXml(fn.text)}</text:p>")
                 }
             }
             append("</office:text></office:body></office:document-content>")
@@ -486,7 +529,22 @@ class MonoDocEngine {
         var canvas = page.canvas
         var y = margin
 
+        fun drawWatermark(c: Canvas) {
+            if (doc.watermarkText.isBlank()) return
+            val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.argb(36, 100, 116, 139)
+                textSize = 48f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.CENTER
+            }
+            c.save()
+            c.rotate(-35f, pageWidth / 2f, pageHeight / 2f)
+            c.drawText(doc.watermarkText.uppercase(), pageWidth / 2f, pageHeight / 2f, wmPaint)
+            c.restore()
+        }
+
         fun drawHeaderFooter(c: Canvas, num: Int) {
+            drawWatermark(c)
             val hfPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.DKGRAY
                 textSize = 9f
@@ -529,6 +587,38 @@ class MonoDocEngine {
                     }
                     canvas.drawLine(margin, y + 6f, pageWidth - margin, y + 6f, p)
                     y += 16f
+                }
+                DocBlockKind.IMAGE -> {
+                    val bmp = block.imagePath?.let { path ->
+                        val f = File(path)
+                        if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+                    }
+                    val targetW = (contentWidth * block.imageWidthPercent.coerceIn(0.25f, 1f))
+                    val targetH = if (bmp != null && bmp.width > 0) {
+                        (targetW * bmp.height / bmp.width.toFloat()).coerceAtMost(maxY - margin - 30f)
+                    } else 80f
+                    if (y + targetH + 22f > maxY && y > margin) nextPage()
+                    val left = margin + (contentWidth - targetW) / 2f
+                    if (bmp != null) {
+                        canvas.drawBitmap(bmp, null, RectF(left, y, left + targetW, y + targetH), null)
+                        bmp.recycle()
+                    } else {
+                        val boxPaint = Paint().apply {
+                            style = Paint.Style.STROKE
+                            color = android.graphics.Color.GRAY
+                        }
+                        canvas.drawRect(left, y, left + targetW, y + targetH, boxPaint)
+                    }
+                    y += targetH + 6f
+                    if (block.imageCaption.isNotBlank()) {
+                        val capPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = android.graphics.Color.DKGRAY
+                            textSize = 9.5f
+                            textAlign = Paint.Align.CENTER
+                        }
+                        canvas.drawText(block.imageCaption, margin + contentWidth / 2f, y + 8f, capPaint)
+                        y += 16f
+                    }
                 }
                 DocBlockKind.TABLE -> {
                     val rowHeight = 22f
@@ -600,6 +690,32 @@ class MonoDocEngine {
                     canvas.restore()
                     y += layout.height + 8f
                 }
+            }
+        }
+        if (doc.footnotes.isNotEmpty()) {
+            if (y + 32f > maxY) nextPage()
+            val divPaint = Paint().apply {
+                color = android.graphics.Color.GRAY
+                strokeWidth = 0.8f
+            }
+            canvas.drawLine(margin, y + 4f, margin + contentWidth * 0.4f, y + 4f, divPaint)
+            y += 14f
+            val fnPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.DKGRAY
+                textSize = 9.5f
+            }
+            doc.footnotes.sortedBy { it.number }.forEach { fn ->
+                val tag = if (fn.isEndnote) "Endnote" else "Note"
+                val line = "[${fn.number}] ($tag) ${fn.text}"
+                val layout = StaticLayout.Builder
+                    .obtain(line, 0, line.length, fnPaint, contentWidth)
+                    .build()
+                if (y + layout.height > maxY && y > margin) nextPage()
+                canvas.save()
+                canvas.translate(margin, y)
+                layout.draw(canvas)
+                canvas.restore()
+                y += layout.height + 4f
             }
         }
         drawHeaderFooter(canvas, pageNum)
@@ -763,6 +879,121 @@ class MonoDocEngine {
             blocks = blocks.ifEmpty { listOf(DocBlock()) },
             importWarnings = warnings
         )
+    }
+
+    fun generateTocBlocks(doc: MonoDocDocument): List<DocBlock> {
+        val headings = doc.blocks.filter {
+            it.kind == DocBlockKind.PARAGRAPH &&
+                (it.styleType == ParagraphStyleType.HEADING_1 ||
+                    it.styleType == ParagraphStyleType.HEADING_2 ||
+                    it.styleType == ParagraphStyleType.HEADING_3) &&
+                it.text.isNotBlank()
+        }
+        val entries = mutableListOf(
+            DocBlock(
+                text = "Table of Contents",
+                styleType = ParagraphStyleType.HEADING_2
+            )
+        )
+        if (headings.isEmpty()) {
+            entries.add(DocBlock(text = "(Add Heading 1–3 paragraphs to populate TOC)"))
+        } else {
+            var h1Index = 0
+            var h2Index = 0
+            headings.forEach { h ->
+                val indent = when (h.styleType) {
+                    ParagraphStyleType.HEADING_1 -> {
+                        h1Index++
+                        h2Index = 0
+                        0
+                    }
+                    ParagraphStyleType.HEADING_2 -> {
+                        h2Index++
+                        1
+                    }
+                    else -> 2
+                }
+                val prefix = when (h.styleType) {
+                    ParagraphStyleType.HEADING_1 -> "$h1Index. "
+                    ParagraphStyleType.HEADING_2 -> "$h1Index.$h2Index "
+                    else -> "• "
+                }
+                entries.add(
+                    DocBlock(
+                        text = "$prefix${h.text.trim()}",
+                        indentLevel = indent,
+                        styleType = ParagraphStyleType.BODY
+                    )
+                )
+            }
+        }
+        entries.add(DocBlock(kind = DocBlockKind.DIVIDER))
+        return entries
+    }
+
+    fun recordRevision(doc: MonoDocDocument, blockId: String, oldText: String, newText: String): MonoDocDocument {
+        if (!doc.trackChangesEnabled || oldText == newText) return doc
+        val existingIdx = doc.revisions.indexOfLast {
+            it.blockId == blockId && it.status == RevisionStatus.PENDING
+        }
+        val updatedRevs = doc.revisions.toMutableList()
+        if (existingIdx >= 0) {
+            val prev = updatedRevs[existingIdx]
+            updatedRevs[existingIdx] = prev.copy(
+                proposedText = newText,
+                timestamp = System.currentTimeMillis()
+            )
+        } else {
+            updatedRevs.add(
+                DocRevision(
+                    blockId = blockId,
+                    kind = if (oldText.isEmpty()) RevisionKind.INSERT else RevisionKind.EDIT,
+                    originalText = oldText,
+                    proposedText = newText
+                )
+            )
+        }
+        return doc.copy(revisions = updatedRevs)
+    }
+
+    fun acceptRevision(doc: MonoDocDocument, revId: String): MonoDocDocument {
+        val updatedRevs = doc.revisions.map {
+            if (it.id == revId) it.copy(status = RevisionStatus.ACCEPTED) else it
+        }
+        return doc.copy(revisions = updatedRevs)
+    }
+
+    fun rejectRevision(doc: MonoDocDocument, revId: String): MonoDocDocument {
+        val rev = doc.revisions.firstOrNull { it.id == revId } ?: return doc
+        val updatedBlocks = doc.blocks.map { block ->
+            if (block.id == rev.blockId && block.kind == DocBlockKind.PARAGRAPH) {
+                block.copy(
+                    text = rev.originalText,
+                    runs = block.runs.mapNotNull { r ->
+                        val s = r.start.coerceIn(0, rev.originalText.length)
+                        val e = r.end.coerceIn(0, rev.originalText.length)
+                        if (e > s) r.copy(start = s, end = e) else null
+                    }
+                )
+            } else block
+        }
+        val updatedRevs = doc.revisions.map {
+            if (it.id == revId) it.copy(status = RevisionStatus.REJECTED) else it
+        }
+        return doc.copy(blocks = updatedBlocks, revisions = updatedRevs)
+    }
+
+    fun acceptAllRevisions(doc: MonoDocDocument): MonoDocDocument =
+        doc.copy(revisions = doc.revisions.map {
+            if (it.status == RevisionStatus.PENDING) it.copy(status = RevisionStatus.ACCEPTED) else it
+        })
+
+    fun rejectAllRevisions(doc: MonoDocDocument): MonoDocDocument {
+        var current = doc
+        doc.revisions.filter { it.status == RevisionStatus.PENDING }.forEach { rev ->
+            current = rejectRevision(current, rev.id)
+        }
+        return current
     }
 
     private fun escapeXml(input: String): String = input

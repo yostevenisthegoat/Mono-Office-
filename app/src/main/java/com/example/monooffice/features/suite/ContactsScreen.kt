@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.MergeType
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -78,7 +79,9 @@ fun ContactsScreen(
     var activeGroup by remember { mutableStateOf("All") }
     var editingContact by remember { mutableStateOf<ContactEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    var showMergeDialog by remember { mutableStateOf(false) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
+    val duplicateClusters = remember(contacts) { ContactMergeHelper.findDuplicateClusters(contacts) }
 
     val exportVcfLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/vcard")
@@ -127,6 +130,11 @@ fun ContactsScreen(
                 onNavigateBack = onNavigateBack,
                 backTestTag = "contacts_back_button"
             ) {
+                if (duplicateClusters.isNotEmpty()) {
+                    IconButton(onClick = { showMergeDialog = true }, modifier = Modifier.testTag("contacts_merge_button")) {
+                        Icon(Icons.Outlined.MergeType, contentDescription = "Merge Duplicates", tint = colors.warning)
+                    }
+                }
                 IconButton(onClick = { importVcfLauncher.launch(arrayOf("text/vcard", "text/x-vcard", "*/*")) }) {
                     Icon(Icons.Outlined.FileOpen, contentDescription = "Import vCard", tint = colors.primaryText)
                 }
@@ -317,6 +325,56 @@ fun ContactsScreen(
                 ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showMergeDialog) {
+        AlertDialog(
+            onDismissRequest = { showMergeDialog = false },
+            containerColor = colors.surface,
+            title = { Text("Duplicate Contacts (${duplicateClusters.size})", color = colors.primaryText) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (duplicateClusters.isEmpty()) {
+                        Text("No duplicate contacts found.", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                    } else {
+                        duplicateClusters.forEach { cluster ->
+                            MonoSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(cluster.first().fullName, style = MaterialTheme.typography.titleSmall, color = colors.primaryText)
+                                        Text(
+                                            "${cluster.size} matching records",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.secondaryText
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val merged = ContactMergeHelper.mergeCluster(cluster)
+                                            scope.launch {
+                                                suiteRepository.upsertContact(merged)
+                                                cluster.drop(1).forEach { dup -> suiteRepository.deleteContact(dup.id) }
+                                            }
+                                            statusNotice = "Merged ${cluster.size} duplicate entries for ${merged.fullName}."
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent)
+                                    ) {
+                                        Text("Merge")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMergeDialog = false }) { Text("Close") }
+            }
         )
     }
 }

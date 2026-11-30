@@ -25,11 +25,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -52,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.monooffice.core.database.PlannerBoardData
 import com.example.monooffice.core.database.PlannerCard
+import com.example.monooffice.core.database.PlannerChecklistItem
 import com.example.monooffice.core.database.SuiteRepository
 import com.example.monooffice.core.database.SuiteWorkspaceEntity
 import com.example.monooffice.core.designsystem.LocalMonoColors
@@ -84,6 +88,7 @@ fun PlannerScreen(
     var activeMobileCol by remember { mutableStateOf("TODO") }
     var editingCard by remember { mutableStateOf<PlannerCard?>(null) }
     var showCardDialog by remember { mutableStateOf(false) }
+    var showWipDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(workspaces) {
         if (workspaces.isEmpty()) {
@@ -122,7 +127,11 @@ fun PlannerScreen(
                 subtitle = "${currentWs?.title ?: "Board"} • ${boardData.cards.size} card(s)",
                 onNavigateBack = onNavigateBack,
                 backTestTag = "planner_back_button"
-            )
+            ) {
+                IconButton(onClick = { showWipDialog = true }, modifier = Modifier.testTag("planner_wip_button")) {
+                    Icon(Icons.Outlined.Tune, contentDescription = "WIP Limits", tint = colors.primaryText)
+                }
+            }
 
             WorkspaceSelectorStrip(
                 workspaces = workspaces,
@@ -156,14 +165,25 @@ fun PlannerScreen(
                     ) {
                         KANBAN_COLUMNS.forEach { (colKey, colLabel) ->
                             val colCards = boardData.cards.filter { it.column == colKey }
-                            MonoSurfaceCard(modifier = Modifier.width(280.dp).fillMaxHeight()) {
+                            val wipLimit = boardData.columnWipLimits[colKey] ?: 0
+                            val overWip = wipLimit > 0 && colCards.size > wipLimit
+                            MonoSurfaceCard(
+                                modifier = Modifier.width(280.dp).fillMaxHeight(),
+                                borderColor = if (overWip) colors.danger else null
+                            ) {
                                 Column(modifier = Modifier.fillMaxSize().padding(10.dp)) {
-                                    Text(
-                                        "$colLabel (${colCards.size})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.primaryText,
-                                        modifier = Modifier.padding(bottom = 8.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            if (wipLimit > 0) "$colLabel (${colCards.size}/$wipLimit)" else "$colLabel (${colCards.size})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (overWip) colors.danger else colors.primaryText
+                                        )
+                                        if (overWip) MonoTagChip(label = "OVER WIP", accent = colors.danger)
+                                    }
                                     PlannerColumnCards(
                                         cards = colCards,
                                         onEdit = { editingCard = it; showCardDialog = true },
@@ -197,10 +217,17 @@ fun PlannerScreen(
                         ) {
                             KANBAN_COLUMNS.forEach { (colKey, colLabel) ->
                                 val count = boardData.cards.count { it.column == colKey }
+                                val wip = boardData.columnWipLimits[colKey] ?: 0
+                                val over = wip > 0 && count > wip
                                 FilterChip(
                                     selected = activeMobileCol == colKey,
                                     onClick = { activeMobileCol = colKey },
-                                    label = { Text("$colLabel ($count)") }
+                                    label = {
+                                        Text(
+                                            if (wip > 0) "$colLabel ($count/$wip)" else "$colLabel ($count)",
+                                            color = if (over) colors.danger else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -252,6 +279,8 @@ fun PlannerScreen(
         var due by remember { mutableStateOf(editingCard?.dueDate ?: "") }
         var label by remember { mutableStateOf(editingCard?.label ?: "General") }
         var col by remember { mutableStateOf(editingCard?.column ?: activeMobileCol) }
+        var checklist by remember { mutableStateOf(editingCard?.checklist ?: emptyList()) }
+        var newCheckItem by remember { mutableStateOf("") }
 
         AlertDialog(
             onDismissRequest = { showCardDialog = false },
@@ -277,6 +306,38 @@ fun PlannerScreen(
                             FilterChip(selected = col == k, onClick = { col = k }, label = { Text(lbl) })
                         }
                     }
+                    Text("CHECKLIST (${checklist.count { it.done }}/${checklist.size})", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                    checklist.forEach { item ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Checkbox(
+                                checked = item.done,
+                                onCheckedChange = { done ->
+                                    checklist = checklist.map { if (it.id == item.id) it.copy(done = done) else it }
+                                }
+                            )
+                            Text(item.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { checklist = checklist.filterNot { it.id == item.id } }) {
+                                Icon(Icons.Outlined.DeleteOutline, "Remove", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = newCheckItem,
+                            onValueChange = { newCheckItem = it },
+                            placeholder = { Text("Add checklist step...") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = {
+                            if (newCheckItem.isNotBlank()) {
+                                checklist = checklist + PlannerChecklistItem(text = newCheckItem.trim())
+                                newCheckItem = ""
+                            }
+                        }) {
+                            Icon(Icons.Outlined.CheckBox, "Add step", tint = colors.accent)
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -290,7 +351,8 @@ fun PlannerScreen(
                                 column = col,
                                 priority = prio,
                                 dueDate = due.trim(),
-                                label = label.trim().ifEmpty { "General" }
+                                label = label.trim().ifEmpty { "General" },
+                                checklist = checklist
                             )
                             val updated = if (editingCard == null) boardData.cards + card else boardData.cards.map { if (it.id == card.id) card else it }
                             saveBoard(boardData.copy(cards = updated))
@@ -301,6 +363,43 @@ fun PlannerScreen(
                 ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showCardDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showWipDialog) {
+        var wipMap by remember(boardData.columnWipLimits) { mutableStateOf(boardData.columnWipLimits) }
+        AlertDialog(
+            onDismissRequest = { showWipDialog = false },
+            title = { Text("Column WIP Limits") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Set max cards per column (0 = unlimited).", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                    KANBAN_COLUMNS.forEach { (colKey, colLabel) ->
+                        val cur = wipMap[colKey] ?: 0
+                        OutlinedTextField(
+                            value = if (cur == 0) "" else cur.toString(),
+                            onValueChange = { s ->
+                                val num = s.filter(Char::isDigit).toIntOrNull() ?: 0
+                                wipMap = wipMap.toMutableMap().apply { put(colKey, num) }
+                            },
+                            label = { Text("$colLabel WIP Limit") },
+                            placeholder = { Text("Unlimited") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        saveBoard(boardData.copy(columnWipLimits = wipMap))
+                        showWipDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent)
+                ) { Text("Apply Limits") }
+            },
+            dismissButton = { TextButton(onClick = { showWipDialog = false }) { Text("Cancel") } }
         )
     }
 }
@@ -346,6 +445,10 @@ private fun PlannerColumnCards(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             MonoTagChip(label = card.priority, accent = prioAccent)
                             MonoTagChip(label = card.label, accent = colors.accent)
+                            if (card.checklist.isNotEmpty()) {
+                                val doneCnt = card.checklist.count { it.done }
+                                MonoTagChip(label = "$doneCnt/${card.checklist.size} tasks", accent = colors.success)
+                            }
                             if (card.dueDate.isNotBlank()) MonoTagChip(label = card.dueDate, accent = colors.secondaryText)
                         }
                         Row(

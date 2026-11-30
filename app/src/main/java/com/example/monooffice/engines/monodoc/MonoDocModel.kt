@@ -77,6 +77,7 @@ data class TextSpanRun(
 enum class DocBlockKind {
     PARAGRAPH,
     TABLE,
+    IMAGE,
     PAGE_BREAK,
     DIVIDER
 }
@@ -93,7 +94,10 @@ data class DocBlock(
     val listStyle: ListStyleType = ListStyleType.NONE,
     val runs: List<TextSpanRun> = emptyList(),
     val tableRows: List<List<String>> = emptyList(),
-    val tableHasHeader: Boolean = true
+    val tableHasHeader: Boolean = true,
+    val imagePath: String? = null,
+    val imageCaption: String = "",
+    val imageWidthPercent: Float = 0.85f
 )
 
 @JsonClass(generateAdapter = true)
@@ -105,6 +109,30 @@ data class DocComment(
     val resolved: Boolean = false
 )
 
+enum class RevisionKind { EDIT, INSERT, DELETE }
+enum class RevisionStatus { PENDING, ACCEPTED, REJECTED }
+
+@JsonClass(generateAdapter = true)
+data class DocRevision(
+    val id: String = UUID.randomUUID().toString(),
+    val blockId: String,
+    val kind: RevisionKind = RevisionKind.EDIT,
+    val originalText: String = "",
+    val proposedText: String = "",
+    val author: String = "Local Author",
+    val timestamp: Long = System.currentTimeMillis(),
+    val status: RevisionStatus = RevisionStatus.PENDING
+)
+
+@JsonClass(generateAdapter = true)
+data class DocFootnote(
+    val id: String = UUID.randomUUID().toString(),
+    val number: Int,
+    val blockId: String,
+    val text: String,
+    val isEndnote: Boolean = false
+)
+
 @JsonClass(generateAdapter = true)
 data class MonoDocDocument(
     val id: String,
@@ -113,8 +141,12 @@ data class MonoDocDocument(
     val headerText: String = "",
     val footerText: String = "",
     val showPageNumbers: Boolean = true,
+    val watermarkText: String = "",
     val readOnly: Boolean = false,
+    val trackChangesEnabled: Boolean = false,
     val blocks: List<DocBlock> = listOf(DocBlock()),
     val comments: List<DocComment> = emptyList(),
+    val revisions: List<DocRevision> = emptyList(),
+    val footnotes: List<DocFootnote> = emptyList(),
     val importWarnings: List<String> = emptyList()
 )

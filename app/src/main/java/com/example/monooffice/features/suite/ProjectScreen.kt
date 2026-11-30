@@ -1,6 +1,8 @@
 package com.example.monooffice.features.suite
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -22,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -50,6 +53,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,6 +76,7 @@ fun ProjectScreen(
     onNavigateBack: () -> Unit
 ) {
     val colors = LocalMonoColors.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val adapter = remember { suiteRepository.moshi.adapter(ProjectScheduleData::class.java) }
     val workspaces by suiteRepository.observeWorkspaces("PROJECT").collectAsStateWithLifecycle(initialValue = emptyList())
@@ -81,6 +86,7 @@ fun ProjectScreen(
     var selectedWsId by remember { mutableStateOf<String?>(null) }
     var editingTask by remember { mutableStateOf<ProjectTaskItem?>(null) }
     var showTaskDialog by remember { mutableStateOf(false) }
+    var statusNotice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(workspaces) {
         if (workspaces.isEmpty()) {
@@ -112,6 +118,19 @@ fun ProjectScreen(
         }
     }
 
+    val criticalIds = remember(scheduleData.tasks) {
+        ProjectScheduleEngine.computeCriticalPathIds(scheduleData.tasks)
+    }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            val csv = ProjectScheduleEngine.exportScheduleToCsv(scheduleData.tasks, criticalIds)
+            statusNotice = if (writeTextToUri(context, uri, csv)) "Exported Gantt schedule CSV." else "CSV export failed."
+        }
+    }
+
     val maxDay = remember(scheduleData.tasks) {
         max(14, scheduleData.tasks.maxOfOrNull { it.startDay + it.durationDays } ?: 14)
     }
@@ -123,7 +142,14 @@ fun ProjectScreen(
                 subtitle = "${currentWs?.title ?: "Schedule"} • ${scheduleData.tasks.size} task(s)",
                 onNavigateBack = onNavigateBack,
                 backTestTag = "project_back_button"
-            )
+            ) {
+                IconButton(
+                    onClick = { exportCsvLauncher.launch("${currentWs?.title ?: "Schedule"}.csv") },
+                    enabled = scheduleData.tasks.isNotEmpty()
+                ) {
+                    Icon(Icons.Outlined.Download, contentDescription = "Export CSV", tint = colors.primaryText)
+                }
+            }
 
             WorkspaceSelectorStrip(
                 workspaces = workspaces,
@@ -141,6 +167,10 @@ fun ProjectScreen(
                 },
                 onDeleteCurrent = { ws -> scope.launch { suiteRepository.deleteWorkspace(ws.id) } }
             )
+
+            if (statusNotice != null) {
+                Text(statusNotice!!, style = MaterialTheme.typography.labelSmall, color = colors.accent, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+            }
 
             if (scheduleData.tasks.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -164,7 +194,10 @@ fun ProjectScreen(
                     item {
                         MonoSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("GANTT TIMELINE (DAYS 1–$maxDay)", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("GANTT TIMELINE (DAYS 1–$maxDay)", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                                    MonoTagChip(label = "Critical Path: ${criticalIds.size}", accent = colors.danger)
+                                }
                                 val dayWidthDp = 28.dp
                                 val rowHeightDp = 34.dp
                                 val totalWidth = dayWidthDp * maxDay
@@ -218,8 +251,9 @@ fun ProjectScreen(
                                                     }
                                                     drawPath(path, color = colors.warning)
                                                 } else {
+                                                    val isCritical = t.id in criticalIds
                                                     drawRoundRect(
-                                                        color = colors.accentSubtle,
+                                                        color = if (isCritical) colors.danger.copy(alpha = 0.24f) else colors.accentSubtle,
                                                         topLeft = Offset(startX, topY),
                                                         size = Size(widthPx, barH),
                                                         cornerRadius = CornerRadius(6f, 6f)
@@ -227,7 +261,7 @@ fun ProjectScreen(
                                                     val fillW = widthPx * (t.progressPercent.coerceIn(0, 100) / 100f)
                                                     if (fillW > 0f) {
                                                         drawRoundRect(
-                                                            color = colors.accent,
+                                                            color = if (isCritical) colors.danger else colors.accent,
                                                             topLeft = Offset(startX, topY),
                                                             size = Size(fillW, barH),
                                                             cornerRadius = CornerRadius(6f, 6f)
@@ -276,6 +310,7 @@ fun ProjectScreen(
                                         color = colors.secondaryText
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (task.id in criticalIds) MonoTagChip(label = "CRITICAL", accent = colors.danger)
                                         if (task.isMilestone) MonoTagChip(label = "MILESTONE", accent = colors.warning)
                                         val depName = scheduleData.tasks.find { it.id == task.dependsOnId }?.name
                                         if (depName != null) MonoTagChip(label = "After: $depName", accent = colors.danger)

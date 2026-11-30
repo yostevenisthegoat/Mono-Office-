@@ -14,6 +14,13 @@ import java.util.UUID
 // --- Suite Models ---
 
 @JsonClass(generateAdapter = true)
+data class PlannerChecklistItem(
+    val id: String = UUID.randomUUID().toString(),
+    val text: String,
+    val done: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
 data class PlannerCard(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -21,12 +28,14 @@ data class PlannerCard(
     val column: String = "TODO", // TODO, IN_PROGRESS, REVIEW, DONE
     val priority: String = "Medium",
     val dueDate: String = "",
-    val label: String = "General"
+    val label: String = "General",
+    val checklist: List<PlannerChecklistItem> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)
 data class PlannerBoardData(
-    val cards: List<PlannerCard> = emptyList()
+    val cards: List<PlannerCard> = emptyList(),
+    val columnWipLimits: Map<String, Int> = emptyMap()
 )
 
 @JsonClass(generateAdapter = true)
@@ -76,7 +85,8 @@ data class DrawNode(
     val shape: String = "RECT", // RECT, DIAMOND, CIRCLE, PILL
     val xRatio: Float = 0.2f,
     val yRatio: Float = 0.2f,
-    val colorHex: String = "#6B8AFF"
+    val colorHex: String = "#6B8AFF",
+    val layer: String = "Default"
 )
 
 @JsonClass(generateAdapter = true)
@@ -91,7 +101,11 @@ data class DrawConnector(
 data class DrawDiagramData(
     val diagramType: String = "Flowchart",
     val nodes: List<DrawNode> = emptyList(),
-    val connectors: List<DrawConnector> = emptyList()
+    val connectors: List<DrawConnector> = emptyList(),
+    val snapToGrid: Boolean = true,
+    val showSwimlanes: Boolean = false,
+    val swimlanes: List<String> = listOf("Phase 1", "Phase 2", "Phase 3"),
+    val hiddenLayers: List<String> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)
@@ -121,13 +135,15 @@ data class PublisherFrame(
     val heading: String,
     val body: String,
     val accentHex: String = "#6B8AFF",
-    val spanFullWidth: Boolean = true
+    val spanFullWidth: Boolean = true,
+    val pageNumber: Int = 1
 )
 
 @JsonClass(generateAdapter = true)
 data class PublisherDocData(
     val template: String = "Newsletter", // Flyer, Brochure, Newsletter, Card
     val subtitle: String = "",
+    val pageCount: Int = 1,
     val frames: List<PublisherFrame> = emptyList()
 )
 
@@ -172,6 +188,10 @@ class SuiteRepository(
     val allMail: Flow<List<MailMessageEntity>> = db.mailDao().observeAllMail()
     val allEvents: Flow<List<CalendarEventEntity>> = db.calendarDao().observeEvents()
     val allContacts: Flow<List<ContactEntity>> = db.contactDao().observeContacts()
+    val allMailRules: Flow<List<MailRuleEntity>> = db.mailRuleDao().observeRules()
+    val allMailSignatures: Flow<List<MailSignatureEntity>> = db.mailSignatureDao().observeSignatures()
+    val allPdfSignatures: Flow<List<PdfSignatureEntity>> = db.pdfSignatureDao().observeSignatures()
+    val allMonoLists: Flow<List<MonoListEntity>> = db.monoListDao().observeLists()
 
     fun observeWorkspaces(appType: String): Flow<List<SuiteWorkspaceEntity>> =
         db.suiteWorkspaceDao().observeByType(appType)
@@ -206,6 +226,50 @@ class SuiteRepository(
 
     suspend fun deleteWorkspace(id: String) = withContext(Dispatchers.IO) {
         db.suiteWorkspaceDao().delete(id)
+    }
+
+    suspend fun upsertMailRule(rule: MailRuleEntity) = withContext(Dispatchers.IO) {
+        db.mailRuleDao().upsert(rule)
+    }
+
+    suspend fun deleteMailRule(id: String) = withContext(Dispatchers.IO) {
+        db.mailRuleDao().delete(id)
+    }
+
+    suspend fun upsertMailSignature(sig: MailSignatureEntity) = withContext(Dispatchers.IO) {
+        db.mailSignatureDao().upsert(sig)
+    }
+
+    suspend fun deleteMailSignature(id: String) = withContext(Dispatchers.IO) {
+        db.mailSignatureDao().delete(id)
+    }
+
+    suspend fun upsertPdfSignature(sig: PdfSignatureEntity) = withContext(Dispatchers.IO) {
+        db.pdfSignatureDao().upsert(sig)
+    }
+
+    suspend fun deletePdfSignature(id: String) = withContext(Dispatchers.IO) {
+        db.pdfSignatureDao().delete(id)
+    }
+
+    fun observeListRows(listId: String): Flow<List<MonoListRowEntity>> =
+        db.monoListDao().observeRows(listId)
+
+    suspend fun upsertMonoList(list: MonoListEntity) = withContext(Dispatchers.IO) {
+        db.monoListDao().upsertList(list)
+    }
+
+    suspend fun deleteMonoList(id: String) = withContext(Dispatchers.IO) {
+        db.monoListDao().deleteRowsForList(id)
+        db.monoListDao().deleteList(id)
+    }
+
+    suspend fun upsertMonoListRow(row: MonoListRowEntity) = withContext(Dispatchers.IO) {
+        db.monoListDao().upsertRow(row)
+    }
+
+    suspend fun deleteMonoListRow(id: String) = withContext(Dispatchers.IO) {
+        db.monoListDao().deleteRow(id)
     }
 
     fun getUserSandboxDb(): UserSqlSandbox = UserSqlSandbox(appContext)

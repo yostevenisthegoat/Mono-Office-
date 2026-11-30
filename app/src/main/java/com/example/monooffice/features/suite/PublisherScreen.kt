@@ -46,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +86,7 @@ fun PublisherScreen(
     BackHandler(onBack = onNavigateBack)
 
     var selectedWsId by remember { mutableStateOf<String?>(null) }
+    var activePage by remember { mutableIntStateOf(1) }
     var editingFrame by remember { mutableStateOf<PublisherFrame?>(null) }
     var showFrameDialog by remember { mutableStateOf(false) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
@@ -131,42 +133,44 @@ fun PublisherScreen(
         if (uri != null && currentWs != null) {
             val ok = runCatching {
                 val doc = PdfDocument()
-                val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-                val page = doc.startPage(pageInfo)
-                val c = page.canvas
-                c.drawColor(android.graphics.Color.WHITE)
-
                 val titlePaint = Paint().apply { color = android.graphics.Color.BLACK; textSize = 24f; isFakeBoldText = true; isAntiAlias = true }
                 val subPaint = Paint().apply { color = android.graphics.Color.DKGRAY; textSize = 12f; isAntiAlias = true }
                 val headPaint = Paint().apply { color = android.graphics.Color.BLACK; textSize = 15f; isFakeBoldText = true; isAntiAlias = true }
                 val bodyPaint = Paint().apply { color = android.graphics.Color.DKGRAY; textSize = 12f; isAntiAlias = true }
                 val barPaint = Paint().apply { style = Paint.Style.FILL }
 
-                var y = 56f
-                c.drawText(currentWs.title, 40f, y, titlePaint)
-                y += 20f
-                c.drawText("${pubDoc.template.uppercase()} • ${pubDoc.subtitle}", 40f, y, subPaint)
-                y += 24f
+                val pages = pubDoc.pageCount.coerceAtLeast(1)
+                for (pNum in 1..pages) {
+                    val pageInfo = PdfDocument.PageInfo.Builder(595, 842, pNum).create()
+                    val page = doc.startPage(pageInfo)
+                    val c = page.canvas
+                    c.drawColor(android.graphics.Color.WHITE)
 
-                pubDoc.frames.forEach { f ->
-                    if (y > 780f) return@forEach
-                    barPaint.color = runCatching { android.graphics.Color.parseColor(f.accentHex) }.getOrDefault(android.graphics.Color.BLUE)
-                    c.drawRect(40f, y, 44f, y + 48f, barPaint)
-                    c.drawText(f.heading, 54f, y + 16f, headPaint)
-                    var bodyY = y + 34f
-                    f.body.chunked(72).take(4).forEach { line ->
-                        c.drawText(line, 54f, bodyY, bodyPaint)
-                        bodyY += 15f
+                    var y = 56f
+                    c.drawText(currentWs.title, 40f, y, titlePaint)
+                    y += 20f
+                    c.drawText("${pubDoc.template.uppercase()} • Page $pNum/$pages • ${pubDoc.subtitle}", 40f, y, subPaint)
+                    y += 24f
+
+                    pubDoc.frames.filter { it.pageNumber == pNum }.forEach { f ->
+                        if (y > 780f) return@forEach
+                        barPaint.color = runCatching { android.graphics.Color.parseColor(f.accentHex) }.getOrDefault(android.graphics.Color.BLUE)
+                        c.drawRect(40f, y, 44f, y + 48f, barPaint)
+                        c.drawText(f.heading, 54f, y + 16f, headPaint)
+                        var bodyY = y + 34f
+                        f.body.chunked(72).take(4).forEach { line ->
+                            c.drawText(line, 54f, bodyY, bodyPaint)
+                            bodyY += 15f
+                        }
+                        y = bodyY + 18f
                     }
-                    y = bodyY + 18f
+                    doc.finishPage(page)
                 }
-
-                doc.finishPage(page)
                 context.contentResolver.openOutputStream(uri)?.use { out -> doc.writeTo(out) }
                 doc.close()
                 true
             }.getOrDefault(false)
-            statusNotice = if (ok) "Exported publication PDF." else "PDF export failed."
+            statusNotice = if (ok) "Exported ${pubDoc.pageCount.coerceAtLeast(1)}-page publication PDF." else "PDF export failed."
         }
     }
 
@@ -205,7 +209,8 @@ fun PublisherScreen(
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 PUB_TEMPLATES.forEach { tpl ->
                     FilterChip(
@@ -214,6 +219,18 @@ fun PublisherScreen(
                         label = { Text(tpl) }
                     )
                 }
+                for (p in 1..pubDoc.pageCount.coerceAtLeast(1)) {
+                    FilterChip(
+                        selected = activePage == p,
+                        onClick = { activePage = p },
+                        label = { Text("Pg $p") }
+                    )
+                }
+                TextButton(onClick = {
+                    val nextTotal = pubDoc.pageCount.coerceAtLeast(1) + 1
+                    savePub(pubDoc.copy(pageCount = nextTotal))
+                    activePage = nextTotal
+                }) { Text("+ Page") }
             }
 
             if (statusNotice != null) {
@@ -240,11 +257,11 @@ fun PublisherScreen(
                                 color = Color(0xFF171717)
                             )
                             Text(
-                                text = "${pubDoc.template.uppercase()} • ${pubDoc.subtitle.ifBlank { "Offline Print Sheet" }}",
+                                text = "${pubDoc.template.uppercase()} • Page $activePage/${pubDoc.pageCount.coerceAtLeast(1)} • ${pubDoc.subtitle.ifBlank { "Offline Print Sheet" }}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFF666666)
                             )
-                            pubDoc.frames.forEach { frame ->
+                            pubDoc.frames.filter { it.pageNumber == activePage }.forEach { frame ->
                                 val stripe = parseHexColorSafe(frame.accentHex, colors.accent)
                                 Surface(
                                     onClick = { editingFrame = frame; showFrameDialog = true },
@@ -298,6 +315,7 @@ fun PublisherScreen(
         var body by remember { mutableStateOf(editingFrame?.body ?: "") }
         var accentHex by remember { mutableStateOf(editingFrame?.accentHex ?: PUB_ACCENTS.first()) }
         var fullWidth by remember { mutableStateOf(editingFrame?.spanFullWidth ?: true) }
+        var framePage by remember { mutableIntStateOf(editingFrame?.pageNumber ?: activePage) }
 
         AlertDialog(
             onDismissRequest = { showFrameDialog = false },
@@ -312,6 +330,11 @@ fun PublisherScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = fullWidth, onCheckedChange = { fullWidth = it })
                         Text("Full page width")
+                    }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (p in 1..pubDoc.pageCount.coerceAtLeast(1)) {
+                            FilterChip(selected = framePage == p, onClick = { framePage = p }, label = { Text("Page $p") })
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PUB_ACCENTS.forEach { hex ->
@@ -335,7 +358,8 @@ fun PublisherScreen(
                                 heading = heading.trim(),
                                 body = body.trim(),
                                 accentHex = accentHex,
-                                spanFullWidth = fullWidth
+                                spanFullWidth = fullWidth,
+                                pageNumber = framePage
                             )
                             val updated = if (editingFrame == null) pubDoc.frames + frame else pubDoc.frames.map { if (it.id == frame.id) frame else it }
                             savePub(pubDoc.copy(frames = updated))

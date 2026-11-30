@@ -33,7 +33,8 @@ enum class SlideElementKind {
     TEXT_BOX,
     RECTANGLE,
     CIRCLE,
-    LINE
+    LINE,
+    IMAGE
 }
 
 @JsonClass(generateAdapter = true)
@@ -49,7 +50,15 @@ data class SlideElementModel(
     val bold: Boolean = false,
     val italic: Boolean = false,
     val textColorHex: String? = null,
-    val fillColorHex: String? = null
+    val fillColorHex: String? = null,
+    val imagePath: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SlideMasterConfig(
+    val headerBadge: String = "",
+    val footerText: String = "",
+    val showSlideNumber: Boolean = true
 )
 
 @JsonClass(generateAdapter = true)
@@ -60,6 +69,7 @@ data class MonoSlide(
     val transition: SlideTransitionType = SlideTransitionType.FADE,
     val speakerNotes: String = "",
     val isHidden: Boolean = false,
+    val durationSeconds: Int = 0,
     val elements: List<SlideElementModel> = defaultElementsForLayout(SlideLayoutPreset.TITLE_CONTENT)
 )
 
@@ -68,6 +78,7 @@ data class MonoPresentation(
     val id: String,
     val title: String,
     val theme: SlideDeckTheme = SlideDeckTheme.MONO_DARK,
+    val master: SlideMasterConfig = SlideMasterConfig(),
     val slides: List<MonoSlide> = listOf(
         MonoSlide(
             title = "Title Slide",

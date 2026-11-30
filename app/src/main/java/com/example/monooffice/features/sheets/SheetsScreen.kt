@@ -80,10 +80,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.monooffice.core.designsystem.LocalMonoColors
 import com.example.monooffice.core.designsystem.MonoCodeFont
+import com.example.monooffice.core.designsystem.MonoCollapsibleRibbon
 import com.example.monooffice.core.designsystem.MonoToolbarToggle
 import com.example.monooffice.engines.monosheet.CellAlignment
 import com.example.monooffice.engines.monosheet.NumberFormatType
 import com.example.monooffice.engines.monosheet.SheetChartType
+import com.example.monooffice.engines.monosheet.SheetProEngine
 
 @Composable
 fun SheetsScreen(
@@ -96,6 +98,13 @@ fun SheetsScreen(
 
     var exportMenuOpen by remember { mutableStateOf(false) }
     var pendingFormat by remember { mutableStateOf("csv") }
+    var showPivotDialog by remember { mutableStateOf(false) }
+    var showConditionalDialog by remember { mutableStateOf(false) }
+    var showValidationDialog by remember { mutableStateOf(false) }
+    var showFilterDialog by remember { mutableStateOf(false) }
+    var showGoalSeekDialog by remember { mutableStateOf(false) }
+    var showCommentDialog by remember { mutableStateOf(false) }
+    var showSparklineDialog by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
@@ -178,148 +187,163 @@ fun SheetsScreen(
             }
         }
 
-        // Ribbon Tabs
-        Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                SheetsRibbonTab.entries.forEach { tab ->
-                    val selected = state.activeTab == tab
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) colors.sheetsAccent else colors.secondaryText,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (selected) colors.sheetsAccent.copy(alpha = 0.14f) else Color.Transparent)
-                            .clickable { viewModel.selectTab(tab) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+        // Collapsible Ribbon
+        MonoCollapsibleRibbon(
+            tabs = SheetsRibbonTab.entries,
+            activeTab = state.activeTab,
+            tabLabel = { it.label },
+            accentColor = colors.sheetsAccent,
+            expanded = state.ribbonExpanded,
+            onToggleExpanded = { viewModel.toggleRibbonExpanded() },
+            onSelectTab = { viewModel.selectTab(it) }
+        ) { tab ->
+            when (tab) {
+                SheetsRibbonTab.HOME -> {
+                    val st = selectedCell?.style
+                    MonoToolbarToggle(
+                        icon = Icons.Outlined.FormatBold,
+                        label = "Bold",
+                        selected = st?.bold == true,
+                        onClick = { viewModel.updateSelectedCellStyle { it.copy(bold = !it.bold) } }
+                    )
+                    MonoToolbarToggle(
+                        icon = Icons.Outlined.FormatItalic,
+                        label = "Italic",
+                        selected = st?.italic == true,
+                        onClick = { viewModel.updateSelectedCellStyle { it.copy(italic = !it.italic) } }
+                    )
+                    MonoToolbarToggle(
+                        icon = Icons.AutoMirrored.Outlined.FormatAlignLeft,
+                        label = "Left",
+                        selected = st?.alignment == CellAlignment.LEFT,
+                        onClick = { viewModel.updateSelectedCellStyle { it.copy(alignment = CellAlignment.LEFT) } }
+                    )
+                    MonoToolbarToggle(
+                        icon = Icons.Outlined.FormatAlignCenter,
+                        label = "Center",
+                        selected = st?.alignment == CellAlignment.CENTER,
+                        onClick = { viewModel.updateSelectedCellStyle { it.copy(alignment = CellAlignment.CENTER) } }
+                    )
+                    MonoToolbarToggle(
+                        icon = Icons.AutoMirrored.Outlined.FormatAlignRight,
+                        label = "Right",
+                        selected = st?.alignment == CellAlignment.RIGHT,
+                        onClick = { viewModel.updateSelectedCellStyle { it.copy(alignment = CellAlignment.RIGHT) } }
+                    )
+                    FilterChip(
+                        selected = st?.numberFormat != null && st.numberFormat != NumberFormatType.GENERAL,
+                        onClick = {
+                            val list = NumberFormatType.entries
+                            val cur = st?.numberFormat ?: NumberFormatType.GENERAL
+                            val next = list[(list.indexOf(cur) + 1) % list.size]
+                            viewModel.updateSelectedCellStyle { it.copy(numberFormat = next) }
+                        },
+                        label = { Text("Format: ${st?.numberFormat?.label ?: "General"}") }
+                    )
+                    FilterChip(
+                        selected = (activeSheet?.conditionalRules?.isNotEmpty() == true),
+                        onClick = { showConditionalDialog = true },
+                        label = { Text("Cond. Rules (${activeSheet?.conditionalRules?.size ?: 0})") }
+                    )
+                    FilterChip(
+                        selected = selectedCell?.comment?.isNotBlank() == true,
+                        onClick = { showCommentDialog = true },
+                        label = { Text(if (selectedCell?.comment?.isNotBlank() == true) "Edit Note" else "+ Note") }
                     )
                 }
-            }
-            HorizontalDivider(color = colors.border)
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                when (state.activeTab) {
-                    SheetsRibbonTab.HOME -> {
-                        val st = selectedCell?.style
-                        MonoToolbarToggle(
-                            icon = Icons.Outlined.FormatBold,
-                            label = "Bold",
-                            selected = st?.bold == true,
-                            onClick = { viewModel.updateSelectedCellStyle { it.copy(bold = !it.bold) } }
-                        )
-                        MonoToolbarToggle(
-                            icon = Icons.Outlined.FormatItalic,
-                            label = "Italic",
-                            selected = st?.italic == true,
-                            onClick = { viewModel.updateSelectedCellStyle { it.copy(italic = !it.italic) } }
-                        )
-                        MonoToolbarToggle(
-                            icon = Icons.AutoMirrored.Outlined.FormatAlignLeft,
-                            label = "Left",
-                            selected = st?.alignment == CellAlignment.LEFT,
-                            onClick = { viewModel.updateSelectedCellStyle { it.copy(alignment = CellAlignment.LEFT) } }
-                        )
-                        MonoToolbarToggle(
-                            icon = Icons.Outlined.FormatAlignCenter,
-                            label = "Center",
-                            selected = st?.alignment == CellAlignment.CENTER,
-                            onClick = { viewModel.updateSelectedCellStyle { it.copy(alignment = CellAlignment.CENTER) } }
-                        )
-                        MonoToolbarToggle(
-                            icon = Icons.AutoMirrored.Outlined.FormatAlignRight,
-                            label = "Right",
-                            selected = st?.alignment == CellAlignment.RIGHT,
-                            onClick = { viewModel.updateSelectedCellStyle { it.copy(alignment = CellAlignment.RIGHT) } }
-                        )
-                        FilterChip(
-                            selected = st?.numberFormat != null && st.numberFormat != NumberFormatType.GENERAL,
-                            onClick = {
-                                val list = NumberFormatType.entries
-                                val cur = st?.numberFormat ?: NumberFormatType.GENERAL
-                                val next = list[(list.indexOf(cur) + 1) % list.size]
-                                viewModel.updateSelectedCellStyle { it.copy(numberFormat = next) }
-                            },
-                            label = { Text("Format: ${st?.numberFormat?.label ?: "General"}") }
-                        )
-                    }
-                    SheetsRibbonTab.INSERT -> {
-                        FilterChip(selected = false, onClick = { viewModel.addSheet() }, label = { Text("+ Sheet") })
+                SheetsRibbonTab.INSERT -> {
+                    FilterChip(selected = false, onClick = { viewModel.addSheet() }, label = { Text("+ Sheet") })
+                    FilterChip(
+                        selected = false,
+                        onClick = { showPivotDialog = true },
+                        label = { Text("Pivot Table") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { showSparklineDialog = true },
+                        label = { Text("Sparkline") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { viewModel.showChart(SheetChartType.COLUMN) },
+                        leadingIcon = { Icon(Icons.Outlined.BarChart, null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Column Chart") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { viewModel.showChart(SheetChartType.LINE) },
+                        label = { Text("Line Chart") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { viewModel.showChart(SheetChartType.PIE) },
+                        label = { Text("Pie Chart") }
+                    )
+                }
+                SheetsRibbonTab.FORMULAS -> {
+                    FilterChip(
+                        selected = false,
+                        onClick = { showGoalSeekDialog = true },
+                        label = { Text("Goal Seek") }
+                    )
+                    listOf("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "IF", "ROUND", "PMT").forEach { fn ->
                         FilterChip(
                             selected = false,
-                            onClick = { viewModel.showChart(SheetChartType.COLUMN) },
-                            leadingIcon = { Icon(Icons.Outlined.BarChart, null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("Column Chart") }
+                            onClick = { viewModel.insertFormulaTemplate(fn) },
+                            label = { Text("=$fn()", style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoCodeFont)) }
                         )
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.showChart(SheetChartType.LINE) },
-                            label = { Text("Line Chart") }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.showChart(SheetChartType.PIE) },
-                            label = { Text("Pie Chart") }
-                        )
-                    }
-                    SheetsRibbonTab.FORMULAS -> {
-                        listOf("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "IF", "ROUND", "PMT").forEach { fn ->
-                            FilterChip(
-                                selected = false,
-                                onClick = { viewModel.insertFormulaTemplate(fn) },
-                                label = { Text("=$fn()", style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoCodeFont)) }
-                            )
-                        }
-                    }
-                    SheetsRibbonTab.DATA -> {
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.sortActiveColumn(true) },
-                            label = { Text("Sort A→Z") }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { viewModel.sortActiveColumn(false) },
-                            label = { Text("Sort Z→A") }
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = {
-                                viewModel.updateFormulaDraft("")
-                                viewModel.setCellInput(state.selectedRow, state.selectedCol, "")
-                            },
-                            label = { Text("Clear Cell") }
-                        )
-                    }
-                    SheetsRibbonTab.VIEW -> {
-                        FilterChip(
-                            selected = activeSheet?.showGridlines == true,
-                            onClick = { viewModel.toggleGridlines() },
-                            label = { Text("Gridlines") }
-                        )
-                        FilterChip(
-                            selected = (activeSheet?.frozenRows ?: 0) > 0,
-                            onClick = { viewModel.toggleFreezeHeader() },
-                            label = { Text("Freeze Row 1") }
-                        )
-                        FilterChip(selected = false, onClick = { viewModel.setZoom(state.zoom - 0.1f) }, label = { Text("Zoom -") })
-                        FilterChip(selected = false, onClick = { viewModel.setZoom(state.zoom + 0.1f) }, label = { Text("Zoom +") })
                     }
                 }
+                SheetsRibbonTab.DATA -> {
+                    FilterChip(
+                        selected = false,
+                        onClick = { viewModel.sortActiveColumn(true) },
+                        label = { Text("Sort A→Z") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { viewModel.sortActiveColumn(false) },
+                        label = { Text("Sort Z→A") }
+                    )
+                    FilterChip(
+                        selected = activeSheet?.activeFilters?.isNotEmpty() == true,
+                        onClick = { showFilterDialog = true },
+                        label = { Text("Filter (${activeSheet?.activeFilters?.size ?: 0})") }
+                    )
+                    FilterChip(
+                        selected = activeSheet?.validations?.any { it.col == state.selectedCol } == true,
+                        onClick = { showValidationDialog = true },
+                        label = { Text("Validation") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            viewModel.updateFormulaDraft("")
+                            viewModel.setCellInput(state.selectedRow, state.selectedCol, "")
+                        },
+                        label = { Text("Clear Cell") }
+                    )
+                }
+                SheetsRibbonTab.VIEW -> {
+                    FilterChip(
+                        selected = activeSheet?.showGridlines == true,
+                        onClick = { viewModel.toggleGridlines() },
+                        label = { Text("Gridlines") }
+                    )
+                    FilterChip(
+                        selected = (activeSheet?.frozenRows ?: 0) > 0,
+                        onClick = { viewModel.toggleFreezeHeader() },
+                        label = { Text("Freeze Row 1") }
+                    )
+                    FilterChip(
+                        selected = (activeSheet?.frozenCols ?: 0) > 0,
+                        onClick = { viewModel.toggleFreezeCols() },
+                        label = { Text("Freeze Cols (${activeSheet?.frozenCols ?: 0})") }
+                    )
+                    FilterChip(selected = false, onClick = { viewModel.setZoom(state.zoom - 0.1f) }, label = { Text("Zoom -") })
+                    FilterChip(selected = false, onClick = { viewModel.setZoom(state.zoom + 0.1f) }, label = { Text("Zoom +") })
+                }
             }
-            HorizontalDivider(color = colors.border)
         }
 
         // Name Box + Formula Bar
@@ -381,9 +405,54 @@ fun SheetsScreen(
             }
         }
 
+        // Validation quick-pick bar + Sparklines strip
+        if (activeSheet != null) {
+            val colRule = activeSheet.validations.firstOrNull { it.col == state.selectedCol }
+            if (colRule != null && colRule.allowedValues.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Pick:", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                    colRule.allowedValues.forEach { option ->
+                        FilterChip(
+                            selected = selectedCell?.cachedDisplay == option,
+                            onClick = {
+                                viewModel.updateFormulaDraft(option)
+                                viewModel.setCellInput(state.selectedRow, state.selectedCol, option)
+                            },
+                            label = { Text(option) }
+                        )
+                    }
+                }
+            }
+            SparklineStrip(
+                sheet = activeSheet,
+                cellMap = cellMap,
+                onRemove = { viewModel.removeSparkline(it) }
+            )
+        }
+
         // Virtualized Spreadsheet Grid
         if (activeSheet != null) {
             val gridBorderColor = if (activeSheet.showGridlines) colors.border else Color.Transparent
+            val visibleRows = remember(activeSheet.rowCount, activeSheet.activeFilters, cellMap) {
+                if (activeSheet.activeFilters.isEmpty()) {
+                    (0 until activeSheet.rowCount).toList()
+                } else {
+                    (0 until activeSheet.rowCount).filter { r ->
+                        if (r == 0) true
+                        else activeSheet.activeFilters.all { (fCol, query) ->
+                            val disp = cellMap[r to fCol]?.cachedDisplay.orEmpty()
+                            disp.contains(query, ignoreCase = true)
+                        }
+                    }
+                }
+            }
 
             // Column Header Row
             Row(
@@ -403,21 +472,30 @@ fun SheetsScreen(
                 Row(modifier = Modifier.horizontalScroll(horizontalGridScroll)) {
                     for (c in 0 until activeSheet.colCount) {
                         val selectedCol = c == state.selectedCol
+                        val hasFilter = activeSheet.activeFilters.containsKey(c)
+                        val isFrozenCol = c < activeSheet.frozenCols
                         Box(
                             modifier = Modifier
                                 .width(cellWidth)
                                 .height(30.dp)
-                                .background(if (selectedCol) colors.sheetsAccent.copy(alpha = 0.16f) else colors.secondaryBackground)
+                                .background(
+                                    when {
+                                        selectedCol -> colors.sheetsAccent.copy(alpha = 0.18f)
+                                        isFrozenCol -> colors.accentSubtle.copy(alpha = 0.45f)
+                                        else -> colors.secondaryBackground
+                                    }
+                                )
                                 .border(0.5.dp, colors.border),
                             contentAlignment = Alignment.Center
                         ) {
+                            val label = viewModel.engine.colIndexToLetter(c) + if (hasFilter) " ▾" else ""
                             Text(
-                                text = viewModel.engine.colIndexToLetter(c),
+                                text = label,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = MonoCodeFont,
-                                    fontWeight = if (selectedCol) FontWeight.Bold else FontWeight.Medium
+                                    fontWeight = if (selectedCol || isFrozenCol) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = if (selectedCol) colors.sheetsAccent else colors.secondaryText
+                                color = if (selectedCol || hasFilter) colors.sheetsAccent else colors.secondaryText
                             )
                         }
                     }
@@ -426,7 +504,8 @@ fun SheetsScreen(
 
             // Virtualized Rows
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                items(activeSheet.rowCount, key = { it }) { r ->
+                items(visibleRows.size, key = { visibleRows[it] }) { idx ->
+                    val r = visibleRows[idx]
                     val isSelectedRow = r == state.selectedRow
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Box(
@@ -449,6 +528,11 @@ fun SheetsScreen(
                                 val cell = cellMap[r to c]
                                 val isSelected = r == state.selectedRow && c == state.selectedCol
                                 val display = cell?.cachedDisplay ?: ""
+                                val condRule = if (cell != null && activeSheet.conditionalRules.isNotEmpty()) {
+                                    SheetProEngine.evaluateConditionalRule(cell, activeSheet.conditionalRules)
+                                } else null
+                                val condBg = condRule?.let { runCatching { Color(android.graphics.Color.parseColor(it.backgroundHex)) }.getOrNull() }
+                                val condFg = condRule?.let { runCatching { Color(android.graphics.Color.parseColor(it.textHex)) }.getOrNull() }
                                 val isNum = display.removePrefix("$").removeSuffix("%").replace(",", "").toDoubleOrNull() != null
                                 val align = when (cell?.style?.alignment) {
                                     CellAlignment.LEFT -> TextAlign.Start
@@ -456,11 +540,17 @@ fun SheetsScreen(
                                     CellAlignment.RIGHT -> TextAlign.End
                                     else -> if (isNum) TextAlign.End else TextAlign.Start
                                 }
+                                val cellBg = when {
+                                    isSelected -> colors.sheetsAccent.copy(alpha = 0.14f)
+                                    condBg != null -> condBg
+                                    c < activeSheet.frozenCols -> colors.secondaryBackground.copy(alpha = 0.4f)
+                                    else -> colors.surface
+                                }
                                 Box(
                                     modifier = Modifier
                                         .width(cellWidth)
                                         .height(rowHeight)
-                                        .background(if (isSelected) colors.sheetsAccent.copy(alpha = 0.12f) else colors.surface)
+                                        .background(cellBg)
                                         .border(
                                             width = if (isSelected) 1.5.dp else 0.5.dp,
                                             color = if (isSelected) colors.sheetsAccent else gridBorderColor
@@ -480,11 +570,25 @@ fun SheetsScreen(
                                             fontStyle = if (cell?.style?.italic == true) FontStyle.Italic else FontStyle.Normal,
                                             fontSize = (12.5f * state.zoom).sp
                                         ),
-                                        color = if (cell?.errorCode != null) colors.danger else colors.primaryText,
+                                        color = when {
+                                            cell?.errorCode != null -> colors.danger
+                                            condFg != null -> condFg
+                                            else -> colors.primaryText
+                                        },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         textAlign = align
                                     )
+                                    if (cell?.comment?.isNotBlank() == true) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(2.dp)
+                                                .size(6.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(colors.warning)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -578,6 +682,75 @@ fun SheetsScreen(
             title = { Text("Mono Sheets") },
             text = { Text(msg) },
             confirmButton = { TextButton(onClick = { viewModel.dismissStatus() }) { Text("OK") } }
+        )
+    }
+
+    if (showPivotDialog && activeSheet != null) {
+        PivotTableDialog(
+            sheet = activeSheet,
+            engine = viewModel.engine,
+            onCreatePivot = { gCol, vCol, agg -> viewModel.createPivotTable(gCol, vCol, agg) },
+            onDismiss = { showPivotDialog = false }
+        )
+    }
+
+    if (showConditionalDialog && activeSheet != null) {
+        ConditionalFormatDialog(
+            sheet = activeSheet,
+            selectedCol = state.selectedCol,
+            engine = viewModel.engine,
+            onAddRule = { c, cond, th, bg, fg -> viewModel.addConditionalRule(c, cond, th, bg, fg) },
+            onDeleteRule = { viewModel.removeConditionalRule(it) },
+            onDismiss = { showConditionalDialog = false }
+        )
+    }
+
+    if (showValidationDialog && activeSheet != null) {
+        val colLabel = viewModel.engine.colIndexToLetter(state.selectedCol)
+        val existing = activeSheet.validations.firstOrNull { it.col == state.selectedCol }?.allowedValues.orEmpty()
+        DataValidationDialog(
+            colLabel = colLabel,
+            existingValues = existing,
+            onSave = { vals -> viewModel.setColumnValidation(state.selectedCol, vals) },
+            onDismiss = { showValidationDialog = false }
+        )
+    }
+
+    if (showFilterDialog && activeSheet != null) {
+        val colLabel = viewModel.engine.colIndexToLetter(state.selectedCol)
+        val current = activeSheet.activeFilters[state.selectedCol].orEmpty()
+        ColumnFilterDialog(
+            colLabel = colLabel,
+            currentFilter = current,
+            onApply = { q -> viewModel.setColumnFilter(state.selectedCol, q) },
+            onClearAll = { viewModel.clearAllFilters() },
+            onDismiss = { showFilterDialog = false }
+        )
+    }
+
+    if (showGoalSeekDialog) {
+        GoalSeekDialog(
+            initialTargetRef = viewModel.engine.cellRefLabel(state.selectedRow, state.selectedCol),
+            engine = viewModel.engine,
+            onRun = { tr, tc, tv, cr, cc -> viewModel.runGoalSeek(tr, tc, tv, cr, cc) },
+            onDismiss = { showGoalSeekDialog = false }
+        )
+    }
+
+    if (showCommentDialog) {
+        CellCommentDialog(
+            cellRef = viewModel.engine.cellRefLabel(state.selectedRow, state.selectedCol),
+            existingComment = selectedCell?.comment.orEmpty(),
+            onSave = { viewModel.setCellComment(state.selectedRow, state.selectedCol, it) },
+            onDismiss = { showCommentDialog = false }
+        )
+    }
+
+    if (showSparklineDialog) {
+        SparklineDialog(
+            selectedRow = state.selectedRow,
+            onAdd = { label, r, sc, ec -> viewModel.addSparkline(label, r, sc, ec) },
+            onDismiss = { showSparklineDialog = false }
         )
     }
 }

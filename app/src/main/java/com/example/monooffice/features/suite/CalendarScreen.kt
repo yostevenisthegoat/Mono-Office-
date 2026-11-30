@@ -1,8 +1,12 @@
 package com.example.monooffice.features.suite
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -104,10 +108,24 @@ fun CalendarScreen(
             )
         )
     }
-    var viewAllAgenda by remember { mutableStateOf(false) }
+    var viewMode by remember { mutableStateOf("MONTH") } // MONTH, WEEK3, AGENDA
     var editingEvent by remember { mutableStateOf<CalendarEventEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
+    var pendingReminderEvent by remember { mutableStateOf<CalendarEventEntity?>(null) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val ev = pendingReminderEvent
+        pendingReminderEvent = null
+        if (granted && ev != null) {
+            val scheduled = CalendarReminderHelper.scheduleReminder(context, ev)
+            statusBanner = if (scheduled) "Saved event & scheduled local reminder." else "Event saved."
+        } else if (ev != null) {
+            statusBanner = "Event saved (notification permission denied for reminder)."
+        }
+    }
 
     val exportIcsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/calendar")
@@ -136,8 +154,24 @@ fun CalendarScreen(
     }
 
     val eventsByDate = remember(events) { events.groupBy { it.dateIso } }
-    val dayEvents = remember(events, selectedDateIso, viewAllAgenda) {
-        if (viewAllAgenda) events else events.filter { it.dateIso == selectedDateIso }
+    val week3Dates = remember(selectedDateIso) {
+        val parts = selectedDateIso.split("-")
+        val baseCal = Calendar.getInstance().apply {
+            if (parts.size == 3) {
+                set(parts[0].toIntOrNull() ?: 2026, (parts[1].toIntOrNull() ?: 1) - 1, parts[2].toIntOrNull() ?: 1)
+            }
+        }
+        (0..2).map { offset ->
+            val c = (baseCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, offset) }
+            String.format(Locale.US, "%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+        }
+    }
+    val dayEvents = remember(events, selectedDateIso, viewMode, week3Dates) {
+        when (viewMode) {
+            "AGENDA" -> events
+            "WEEK3" -> events.filter { it.dateIso in week3Dates }
+            else -> events.filter { it.dateIso == selectedDateIso }
+        }
     }
 
     val monthName = DateFormatSymbols(Locale.US).months[displayMonth]
@@ -241,7 +275,6 @@ fun CalendarScreen(
                                                     )
                                                     .clickable {
                                                         selectedDateIso = iso
-                                                        viewAllAgenda = false
                                                     },
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                                 verticalArrangement = Arrangement.Center
@@ -283,13 +316,58 @@ fun CalendarScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (viewAllAgenda) "ALL UPCOMING AGENDA" else "AGENDA • $selectedDateIso",
+                            text = when (viewMode) {
+                                "AGENDA" -> "ALL UPCOMING AGENDA"
+                                "WEEK3" -> "3-DAY TIMELINE"
+                                else -> "DAY • $selectedDateIso"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.secondaryText
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = !viewAllAgenda, onClick = { viewAllAgenda = false }, label = { Text("Day") })
-                            FilterChip(selected = viewAllAgenda, onClick = { viewAllAgenda = true }, label = { Text("All") })
+                            FilterChip(selected = viewMode == "MONTH", onClick = { viewMode = "MONTH" }, label = { Text("Day") })
+                            FilterChip(selected = viewMode == "WEEK3", onClick = { viewMode = "WEEK3" }, label = { Text("3-Day") })
+                            FilterChip(selected = viewMode == "AGENDA", onClick = { viewMode = "AGENDA" }, label = { Text("Agenda") })
+                        }
+                    }
+                }
+
+                if (viewMode == "WEEK3") {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            week3Dates.forEach { dIso ->
+                                val itemsForDay = eventsByDate[dIso].orEmpty()
+                                MonoSurfaceCard(
+                                    modifier = Modifier.weight(1f),
+                                    borderColor = if (dIso == selectedDateIso) colors.accent else null
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(dIso.substring(5), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = colors.accent)
+                                        if (itemsForDay.isEmpty()) {
+                                            Text("Free", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                                        } else {
+                                            itemsForDay.forEach { ev ->
+                                                Surface(
+                                                    color = parseHexColorSafe(ev.colorHex, colors.accent).copy(alpha = 0.16f),
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    modifier = Modifier.fillMaxWidth().clickable {
+                                                        editingEvent = ev
+                                                        showEditor = true
+                                                    }
+                                                ) {
+                                                    Column(modifier = Modifier.padding(6.dp)) {
+                                                        Text(ev.startTime, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoCodeFont), color = colors.secondaryText)
+                                                        Text(ev.title, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = colors.primaryText, maxLines = 2)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -378,6 +456,7 @@ fun CalendarScreen(
         var calendarName by remember { mutableStateOf(editingEvent?.calendarName ?: "Personal") }
         var colorHex by remember { mutableStateOf(editingEvent?.colorHex ?: CALENDAR_COLORS.first()) }
         var recurrence by remember { mutableStateOf(editingEvent?.recurrence ?: "NONE") }
+        var reminderMinutes by remember { mutableIntStateOf(editingEvent?.reminderMinutes ?: 15) }
         var description by remember { mutableStateOf(editingEvent?.description ?: "") }
 
         AlertDialog(
@@ -409,6 +488,12 @@ fun CalendarScreen(
                             ) {}
                         }
                     }
+                    Text("REMINDER", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to "None", 10 to "10m", 15 to "15m", 30 to "30m", 60 to "1h").forEach { (mins, lbl) ->
+                            FilterChip(selected = reminderMinutes == mins, onClick = { reminderMinutes = mins }, label = { Text(lbl) })
+                        }
+                    }
                     Text("REPEAT", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         RECURRENCE_OPTIONS.forEach { rec ->
@@ -431,9 +516,24 @@ fun CalendarScreen(
                                 endTime = endTime.trim().ifEmpty { "10:00" },
                                 calendarName = calendarName.trim().ifEmpty { "Personal" },
                                 colorHex = colorHex,
-                                recurrence = recurrence
+                                recurrence = recurrence,
+                                reminderMinutes = reminderMinutes
                             )
                             scope.launch { suiteRepository.upsertEvent(saved) }
+                            if (saved.reminderMinutes > 0) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    pendingReminderEvent = saved
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    val ok = CalendarReminderHelper.scheduleReminder(context, saved)
+                                    statusBanner = if (ok) "Saved event & scheduled ${saved.reminderMinutes}m local reminder." else "Event saved."
+                                }
+                            } else {
+                                CalendarReminderHelper.cancelReminder(context, saved.id)
+                                statusBanner = "Event saved."
+                            }
                             selectedDateIso = saved.dateIso
                             showEditor = false
                         }

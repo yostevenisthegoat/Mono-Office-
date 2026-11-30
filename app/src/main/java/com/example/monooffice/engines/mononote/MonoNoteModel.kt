@@ -34,6 +34,15 @@ enum class NotePageBackground(val label: String) {
 }
 
 @JsonClass(generateAdapter = true)
+data class NoteAudioMemo(
+    val id: String = UUID.randomUUID().toString(),
+    val label: String = "Voice Memo",
+    val filePath: String,
+    val durationMs: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
 data class MonoNotePage(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "Untitled Page",
@@ -42,6 +51,7 @@ data class MonoNotePage(
     val tags: List<String> = emptyList(),
     val checklist: List<NoteChecklistItem> = emptyList(),
     val strokes: List<InkStroke> = emptyList(),
+    val audioMemos: List<NoteAudioMemo> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis()
 )
 

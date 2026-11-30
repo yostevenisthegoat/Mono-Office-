@@ -131,6 +131,53 @@ data class SuiteWorkspaceEntity(
     val payloadJson: String
 )
 
+@Entity(tableName = "mail_rules")
+data class MailRuleEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val matchField: String, // FROM, SUBJECT, BODY
+    val matchValue: String,
+    val actionType: String, // MOVE_FOLDER, STAR, MARK_READ
+    val targetFolder: String = "ARCHIVE",
+    val enabled: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "mail_signatures")
+data class MailSignatureEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val signatureText: String,
+    val isDefault: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "pdf_signatures")
+data class PdfSignatureEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val strokesJson: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "mono_lists")
+data class MonoListEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val description: String = "",
+    val columnsJson: String,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "mono_list_rows")
+data class MonoListRowEntity(
+    @PrimaryKey val id: String,
+    val listId: String,
+    val cellsJson: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 @Dao
 interface DocumentDao {
     @Query("SELECT * FROM documents WHERE isTrashed = 0 ORDER BY updatedAt DESC")
@@ -266,6 +313,66 @@ interface SuiteWorkspaceDao {
     suspend fun delete(id: String)
 }
 
+@Dao
+interface MailRuleDao {
+    @Query("SELECT * FROM mail_rules ORDER BY createdAt DESC")
+    fun observeRules(): Flow<List<MailRuleEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(rule: MailRuleEntity)
+
+    @Query("DELETE FROM mail_rules WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface MailSignatureDao {
+    @Query("SELECT * FROM mail_signatures ORDER BY isDefault DESC, updatedAt DESC")
+    fun observeSignatures(): Flow<List<MailSignatureEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(signature: MailSignatureEntity)
+
+    @Query("DELETE FROM mail_signatures WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface PdfSignatureDao {
+    @Query("SELECT * FROM pdf_signatures ORDER BY createdAt DESC")
+    fun observeSignatures(): Flow<List<PdfSignatureEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(sig: PdfSignatureEntity)
+
+    @Query("DELETE FROM pdf_signatures WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface MonoListDao {
+    @Query("SELECT * FROM mono_lists ORDER BY updatedAt DESC")
+    fun observeLists(): Flow<List<MonoListEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertList(list: MonoListEntity)
+
+    @Query("DELETE FROM mono_lists WHERE id = :id")
+    suspend fun deleteList(id: String)
+
+    @Query("SELECT * FROM mono_list_rows WHERE listId = :listId ORDER BY createdAt DESC")
+    fun observeRows(listId: String): Flow<List<MonoListRowEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRow(row: MonoListRowEntity)
+
+    @Query("DELETE FROM mono_list_rows WHERE id = :id")
+    suspend fun deleteRow(id: String)
+
+    @Query("DELETE FROM mono_list_rows WHERE listId = :listId")
+    suspend fun deleteRowsForList(listId: String)
+}
+
 @Database(
     entities = [
         DocumentEntity::class,
@@ -276,9 +383,14 @@ interface SuiteWorkspaceDao {
         MailMessageEntity::class,
         CalendarEventEntity::class,
         ContactEntity::class,
-        SuiteWorkspaceEntity::class
+        SuiteWorkspaceEntity::class,
+        MailRuleEntity::class,
+        MailSignatureEntity::class,
+        PdfSignatureEntity::class,
+        MonoListEntity::class,
+        MonoListRowEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class MonoDatabase : RoomDatabase() {
@@ -291,6 +403,10 @@ abstract class MonoDatabase : RoomDatabase() {
     abstract fun calendarDao(): CalendarDao
     abstract fun contactDao(): ContactDao
     abstract fun suiteWorkspaceDao(): SuiteWorkspaceDao
+    abstract fun mailRuleDao(): MailRuleDao
+    abstract fun mailSignatureDao(): MailSignatureDao
+    abstract fun pdfSignatureDao(): PdfSignatureDao
+    abstract fun monoListDao(): MonoListDao
 
     companion object {
         @Volatile
@@ -361,6 +477,68 @@ abstract class MonoDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS mail_rules (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        matchField TEXT NOT NULL,
+                        matchValue TEXT NOT NULL,
+                        actionType TEXT NOT NULL,
+                        targetFolder TEXT NOT NULL,
+                        enabled INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS mail_signatures (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        signatureText TEXT NOT NULL,
+                        isDefault INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS pdf_signatures (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        strokesJson TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS mono_lists (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        columnsJson TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS mono_list_rows (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        listId TEXT NOT NULL,
+                        cellsJson TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): MonoDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -368,7 +546,7 @@ abstract class MonoDatabase : RoomDatabase() {
                     MonoDatabase::class.java,
                     "mono_office.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

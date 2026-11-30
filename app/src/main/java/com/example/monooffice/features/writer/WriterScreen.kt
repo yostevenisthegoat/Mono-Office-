@@ -3,6 +3,7 @@ package com.example.monooffice.features.writer
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material.icons.outlined.FormatUnderlined
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.HorizontalRule
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.InsertPageBreak
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
@@ -106,6 +108,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.monooffice.core.designsystem.LocalMonoColors
 import com.example.monooffice.core.designsystem.MonoBodyFont
 import com.example.monooffice.core.designsystem.MonoCodeFont
+import com.example.monooffice.core.designsystem.MonoCollapsibleRibbon
 import com.example.monooffice.core.designsystem.MonoDisplayFont
 import com.example.monooffice.core.designsystem.MonoSerifFont
 import com.example.monooffice.core.designsystem.MonoSurfaceCard
@@ -120,6 +123,7 @@ import com.example.monooffice.engines.monodoc.PageMargins
 import com.example.monooffice.engines.monodoc.PageOrientation
 import com.example.monooffice.engines.monodoc.PageSizePreset
 import com.example.monooffice.engines.monodoc.ParagraphStyleType
+import com.example.monooffice.engines.monodoc.RevisionStatus
 import com.example.monooffice.engines.monodoc.TextSpanRun
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -132,6 +136,7 @@ fun WriterScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val versions by viewModel.versions.collectAsStateWithLifecycle()
+    val sheetDocuments by viewModel.sheetDocuments.collectAsStateWithLifecycle()
     val colors = LocalMonoColors.current
     val context = LocalContext.current
 
@@ -142,6 +147,11 @@ fun WriterScreen(
     var showCommentDialog by remember { mutableStateOf(false) }
     var showCommentsSheet by remember { mutableStateOf(false) }
     var showTitleDialog by remember { mutableStateOf(false) }
+    var showWatermarkDialog by remember { mutableStateOf(false) }
+    var showFootnoteDialog by remember { mutableStateOf(false) }
+    var showRevisionsDialog by remember { mutableStateOf(false) }
+    var showMailMergeDialog by remember { mutableStateOf(false) }
+    var pendingMergeRows by remember { mutableStateOf<List<Map<String, String>>>(emptyList()) }
     var pendingExportFormat by remember { mutableStateOf("pdf") }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -149,6 +159,22 @@ fun WriterScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.exportToUri(context, uri, pendingExportFormat)
+        }
+    }
+
+    val mergePdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null && pendingMergeRows.isNotEmpty()) {
+            viewModel.exportMailMergePdf(context, uri, pendingMergeRows)
+        }
+    }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.insertImageFromUri(context, uri)
         }
     }
 
@@ -400,6 +426,15 @@ fun WriterScreen(
                 state = state,
                 viewModel = viewModel,
                 onOpenHeaderFooter = { showHeaderFooterDialog = true },
+                onInsertImage = {
+                    imagePickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onOpenFootnotes = { showFootnoteDialog = true },
+                onOpenWatermark = { showWatermarkDialog = true },
+                onOpenMailMerge = { showMailMergeDialog = true },
+                onOpenRevisions = { showRevisionsDialog = true },
                 onAddComment = { showCommentDialog = true },
                 onViewComments = { showCommentsSheet = true }
             )
@@ -446,6 +481,15 @@ fun WriterScreen(
                             .padding(horizontal = marginDp, vertical = marginDp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (doc.watermarkText.isNotBlank()) {
+                            Text(
+                                text = "WATERMARK: ${doc.watermarkText.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = paperSubtle.copy(alpha = 0.55f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         if (doc.headerText.isNotBlank() && state.printLayout) {
                             Text(
                                 text = doc.headerText,
@@ -492,6 +536,15 @@ fun WriterScreen(
                                         onDelete = { viewModel.deleteBlock(block.id) }
                                     )
                                 }
+                                DocBlockKind.IMAGE -> {
+                                    WriterImageBlock(
+                                        block = block,
+                                        readOnly = doc.readOnly,
+                                        paperSubtle = paperSubtle,
+                                        onUpdateImage = { cap, w -> viewModel.updateImageBlock(block.id, cap, w) },
+                                        onDelete = { viewModel.deleteBlock(block.id) }
+                                    )
+                                }
                                 DocBlockKind.DIVIDER -> {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         HorizontalDivider(
@@ -534,6 +587,20 @@ fun WriterScreen(
                                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Add Paragraph", color = colors.accent)
+                            }
+                        }
+
+                        if (doc.footnotes.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            HorizontalDivider(color = paperSubtle.copy(alpha = 0.25f))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                doc.footnotes.sortedBy { it.number }.forEach { fn ->
+                                    Text(
+                                        text = "[${fn.number}] ${if (fn.isEndnote) "(Endnote) " else ""}${fn.text}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = paperSubtle
+                                    )
+                                }
                             }
                         }
 
@@ -721,6 +788,48 @@ fun WriterScreen(
             confirmButton = { TextButton(onClick = { showCommentsSheet = false }) { Text("Close") } }
         )
     }
+
+    if (showWatermarkDialog && doc != null) {
+        WriterWatermarkDialog(
+            currentWatermark = doc.watermarkText,
+            onApply = { viewModel.updateWatermark(it) },
+            onDismiss = { showWatermarkDialog = false }
+        )
+    }
+
+    if (showFootnoteDialog && doc != null) {
+        WriterFootnoteDialog(
+            doc = doc,
+            onAdd = { text, endnote -> viewModel.addFootnote(text, endnote) },
+            onDelete = { viewModel.deleteFootnote(it) },
+            onDismiss = { showFootnoteDialog = false }
+        )
+    }
+
+    if (showRevisionsDialog && doc != null) {
+        WriterRevisionsDialog(
+            doc = doc,
+            onAccept = { viewModel.acceptRevision(it) },
+            onReject = { viewModel.rejectRevision(it) },
+            onAcceptAll = { viewModel.acceptAllRevisions() },
+            onRejectAll = { viewModel.rejectAllRevisions() },
+            onDismiss = { showRevisionsDialog = false }
+        )
+    }
+
+    if (showMailMergeDialog && doc != null) {
+        WriterMailMergeDialog(
+            doc = doc,
+            sheetDocuments = sheetDocuments,
+            viewModel = viewModel,
+            onExportMergedPdf = { rows ->
+                pendingMergeRows = rows
+                val cleanTitle = doc.title.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                mergePdfLauncher.launch("${cleanTitle}_MailMerge.pdf")
+            },
+            onDismiss = { showMailMergeDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -728,6 +837,11 @@ private fun WriterRibbon(
     state: WriterUiState,
     viewModel: WriterViewModel,
     onOpenHeaderFooter: () -> Unit,
+    onInsertImage: () -> Unit,
+    onOpenFootnotes: () -> Unit,
+    onOpenWatermark: () -> Unit,
+    onOpenMailMerge: () -> Unit,
+    onOpenRevisions: () -> Unit,
     onAddComment: () -> Unit,
     onViewComments: () -> Unit
 ) {
@@ -735,47 +849,16 @@ private fun WriterRibbon(
     val doc = state.doc ?: return
     val activeBlock = doc.blocks.firstOrNull { it.id == state.activeBlockId }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surface)
-    ) {
-        // Tab strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            WriterRibbonTab.entries.forEach { tab ->
-                val selected = state.activeTab == tab
-                Text(
-                    text = tab.label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    color = if (selected) colors.accent else colors.secondaryText,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (selected) colors.accentSubtle else Color.Transparent)
-                        .clickable { viewModel.selectTab(tab) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
-        }
-        HorizontalDivider(color = colors.border)
-
-        // Contextual Ribbon Controls
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            when (state.activeTab) {
+    MonoCollapsibleRibbon(
+        tabs = WriterRibbonTab.entries,
+        activeTab = state.activeTab,
+        tabLabel = { it.label },
+        accentColor = colors.accent,
+        expanded = state.ribbonExpanded,
+        onToggleExpanded = { viewModel.toggleRibbonExpanded() },
+        onSelectTab = { viewModel.selectTab(it) }
+    ) { tab ->
+        when (tab) {
                 WriterRibbonTab.HOME -> {
                     MonoToolbarToggle(
                         icon = Icons.Outlined.FormatBold,
@@ -938,6 +1021,12 @@ private fun WriterRibbon(
                 WriterRibbonTab.INSERT -> {
                     FilterChip(
                         selected = false,
+                        onClick = onInsertImage,
+                        leadingIcon = { Icon(Icons.Outlined.Image, null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Image") }
+                    )
+                    FilterChip(
+                        selected = false,
                         onClick = {
                             viewModel.insertBlockAfterCurrent(
                                 DocBlock(
@@ -952,6 +1041,21 @@ private fun WriterRibbon(
                         },
                         leadingIcon = { Icon(Icons.Outlined.TableChart, null, modifier = Modifier.size(16.dp)) },
                         label = { Text("Table 3×3") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenFootnotes,
+                        label = { Text("Footnote (${doc.footnotes.size})") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { viewModel.insertTableOfContents() },
+                        label = { Text("Auto TOC") }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenMailMerge,
+                        label = { Text("Mail Merge") }
                     )
                     FilterChip(
                         selected = false,
@@ -1010,13 +1114,29 @@ private fun WriterRibbon(
                         },
                         label = { Text("Page Tone") }
                     )
+                    FilterChip(
+                        selected = doc.watermarkText.isNotBlank(),
+                        onClick = onOpenWatermark,
+                        label = { Text(if (doc.watermarkText.isNotBlank()) "Watermark: ${doc.watermarkText}" else "Watermark") }
+                    )
                 }
 
                 WriterRibbonTab.REVIEW -> {
+                    val pendingRevs = doc.revisions.count { it.status == RevisionStatus.PENDING }
+                    FilterChip(
+                        selected = doc.trackChangesEnabled,
+                        onClick = { viewModel.toggleTrackChanges() },
+                        label = { Text(if (doc.trackChangesEnabled) "Track: ON" else "Track Changes") }
+                    )
+                    FilterChip(
+                        selected = pendingRevs > 0,
+                        onClick = onOpenRevisions,
+                        label = { Text("Revisions ($pendingRevs)") }
+                    )
                     FilterChip(
                         selected = doc.readOnly,
                         onClick = { viewModel.toggleReadOnly() },
-                        label = { Text(if (doc.readOnly) "Read-Only: ON" else "Read-Only: OFF") }
+                        label = { Text(if (doc.readOnly) "Read-Only: ON" else "Read-Only") }
                     )
                     FilterChip(
                         selected = false,
@@ -1060,8 +1180,6 @@ private fun WriterRibbon(
                 }
             }
         }
-        HorizontalDivider(color = colors.border)
-    }
 }
 
 @Composable

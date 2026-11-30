@@ -1,17 +1,18 @@
 # MonoOffice Development Roadmap & Status
 
-## Version 1.0.0 (Current — Full Suite)
-- [x] MonoOffice Design System (Mono Dark `#101010`, OLED Black, Mono Light `#F7F7F7`, Warm Paper, High Contrast, Corner Geometry, UI Density, 7 Accent Presets + Custom Hex Color Picker, Bundled Fonts)
-- [x] Adaptive Dashboard & Categorized 20-App Launcher (Phone + Tablet responsive layouts)
-- [x] Local SQLite Metadata Store (Room v2) + DataStore Preferences + Atomic ZIP Package Storage
-- [x] Mono Writer (Rich formatting, paragraphs, lists, tables, page settings, undo/redo, regex find & replace, autosave, recovery, local ODT/DOCX import, ODT/PDF/MD/TXT export)
-- [x] Mono Sheets (Virtualized grid, recursive-descent formula engine with 35+ functions, circular reference detection, number/currency/percent formatting, charts, CSV/TSV I/O)
-- [x] Mono Slides (Slide deck editor, text/shape elements, themes, speaker notes, full-screen presenter mode)
-- [x] Mono Notebook (Sections, pages, checklists, and stylus/touch ink canvas)
-- [x] Mono PDF (Local `PdfRenderer` viewer with zoom, page navigation, and local ink/highlight overlay)
-- [x] Mono Tasks, Mono Math (scientific calculator, unit converter, `y=f(x)` grapher), Mono Files, Local Backup & Restore
-- [x] Full Productivity & M365-Style Local Suite: Mono Mail (offline drafts/outbox + `.eml`), Mono Calendar (month grid + `.ics`), Mono Contacts (groups + `.vcf`), Mono Planner (Kanban), Mono Project (Gantt timeline), Mono Forms (survey builder + CSV), Mono Draw (diagram editor + SVG/PNG), Mono Whiteboard (sticky notes + ink), Mono Publisher (templates + PDF), Mono Database (isolated SQLite workbench), Mono Automate (local workflow runner), Mono Loop (modular block pages)
+## Version 2.0.0 (Current — Full Microsoft Office & M365 Local Feature Parity)
+- [x] **23 Ready Local Suite Apps**: Added **Mono Lens** (CameraX document scanner + multi-page PDF export), **Mono Lists** (Room-backed structured tables with Grid/Board/Gallery views & CSV export), and **Mono Clipchamp** (MediaExtractor/MediaMuxer video trimmer, timeline scrubber, title card overlay & storyboard PDF export)
+- [x] **Shared Adaptive UI & In-Place Upgrades**: Unified `MonoCollapsibleRibbon`, Room v3 (`MIGRATION_2_3`) non-destructive upgrade path preserving all user documents, and persistent signing configuration (`versionCode = 4`, `versionName = "2.0.0"`)
+- [x] **Mono Writer Pro**: Track Changes (review bar, Accept/Reject diffs), Threaded Comments, Auto Table of Contents, Styles Gallery, Header/Footer & Margins, Word Count & Reading Time, Footnotes, Mail Merge (`{{Field}}` placeholders from Contacts/CSV), and Clean DOCX Writer export
+- [x] **Mono Sheets Pro**: Data Validation (list dropdowns & numeric rules), Conditional Formatting (color rules & progress data bars), Sort A–Z / Z–A & AutoFilter, Freeze Panes, Pivot Table Summaries, Goal Seek Solver, and Cell Notes
+- [x] **Mono Slides Pro**: Slide Master Branding, SmartAlign Guides & Auto-Layout, Transition Metadata & Presenter Timer, Slide Reordering & Speaker Notes, and 16:9 Vector PDF Handouts Export
+- [x] **Mono PDF Pro**: PDF Merge, Split & Page Extract, Page Organizer (reorder/rotate), Digital Handwritten Signature Pad (saved locally to Room), and Fillable Form Text Boxes with Flattened PDF Export
+- [x] **Mono Notebook Pro**: Cross-Notebook Full-Text Search, Page Tags, Audio Memo Recording & Playback (`RECORD_AUDIO`), and Page Markdown/PDF Export
+- [x] **Outlook & M365 Suite Pro**: Mail Rules Engine + Default Signatures, Calendar Day/3-Day/Agenda Timeline + Local Alarms (`POST_NOTIFICATIONS`), Contacts Duplicate Detection & Merge, Draw Snap-to-Grid + Swimlanes + Layers, Publisher Multi-Page Layout & Multi-Page PDF, Project Critical Path Analysis + CSV Export, and Planner Column WIP Limits + Card Checklists
+
+## Version 1.1.0 (Foundation Preserved)
+- [x] Persistent Signing Keystore in CI/CD (`debug.keystore.base64`), Custom Mono Design System, Atomic ZIP Packages + SHA-256 checksums, Local SQLite Room v2 -> v3 migration
 
 ## Upcoming Phases
 - [ ] Rust/UniFFI native layout & shaping acceleration bridge
-- [ ] Full ODF/OOXML round-trip preservation for embedded images, styles, and pivot tables
+- [ ] Full ODF/OOXML round-trip preservation for embedded images and pivot caches

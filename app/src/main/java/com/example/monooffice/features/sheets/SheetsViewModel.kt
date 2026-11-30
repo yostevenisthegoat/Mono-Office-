@@ -10,11 +10,17 @@ import com.example.monooffice.core.model.MonoDocumentType
 import com.example.monooffice.engines.monosheet.CellAlignment
 import com.example.monooffice.engines.monosheet.CellEntry
 import com.example.monooffice.engines.monosheet.CellStyle
+import com.example.monooffice.engines.monosheet.ConditionalCondition
+import com.example.monooffice.engines.monosheet.ConditionalFormatRule
+import com.example.monooffice.engines.monosheet.DataValidationRule
 import com.example.monooffice.engines.monosheet.FormulaEngine
 import com.example.monooffice.engines.monosheet.MonoWorkbook
 import com.example.monooffice.engines.monosheet.MonoWorksheet
 import com.example.monooffice.engines.monosheet.NumberFormatType
+import com.example.monooffice.engines.monosheet.PivotAggregation
 import com.example.monooffice.engines.monosheet.SheetChartType
+import com.example.monooffice.engines.monosheet.SheetProEngine
+import com.example.monooffice.engines.monosheet.SparklineConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -39,6 +45,7 @@ data class SheetsUiState(
     val selectedCol: Int = 0,
     val formulaDraft: String = "",
     val activeTab: SheetsRibbonTab = SheetsRibbonTab.HOME,
+    val ribbonExpanded: Boolean = true,
     val zoom: Float = 1.0f,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
@@ -78,6 +85,10 @@ class SheetsViewModel(
 
     fun selectTab(tab: SheetsRibbonTab) {
         _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun toggleRibbonExpanded() {
+        _uiState.update { it.copy(ribbonExpanded = !it.ribbonExpanded) }
     }
 
     fun selectCell(row: Int, col: Int) {
@@ -227,6 +238,172 @@ class SheetsViewModel(
         val sheet = wb.sheets[idx]
         val nextFrozen = if (sheet.frozenRows > 0) 0 else 1
         val sheets = wb.sheets.toMutableList().apply { set(idx, sheet.copy(frozenRows = nextFrozen)) }
+        applyWorkbookUpdate(wb.copy(sheets = sheets))
+    }
+
+    fun toggleFreezeCols() {
+        val wb = _uiState.value.workbook ?: return
+        val idx = wb.activeSheetIndex
+        val sheet = wb.sheets[idx]
+        val nextFrozen = if (sheet.frozenCols > 0) 0 else (_uiState.value.selectedCol + 1).coerceAtMost(3)
+        val sheets = wb.sheets.toMutableList().apply { set(idx, sheet.copy(frozenCols = nextFrozen)) }
+        applyWorkbookUpdate(wb.copy(sheets = sheets))
+    }
+
+    fun addConditionalRule(
+        col: Int,
+        condition: ConditionalCondition,
+        threshold: String,
+        bgHex: String,
+        textHex: String
+    ) {
+        val wb = _uiState.value.workbook ?: return
+        val idx = wb.activeSheetIndex
+        val sheet = wb.sheets[idx]
+        pushUndo(wb)
+        val rule = ConditionalFormatRule(
+            col = col,
+            condition = condition,
+            threshold = threshold.trim(),
+            backgroundHex = bgHex,
+            textHex = textHex
+        )
+        val sheets = wb.sheets.toMutableList().apply {
+            set(idx, sheet.copy(conditionalRules = sheet.conditionalRules + rule))
+        }
+        applyWorkbookUpdate(wb.copy(sheets = sheets))
+        _uiState.update { it.copy(statusMessage = "Conditional rule added for column ${engine.colIndexToLetter(col)}") }
+    }
+
+    fun removeConditionalRule(ruleId: String) {
+        val wb = _uiState.value.workbook ?: return
+        val idx = wb.activeSheetIndex
+        val sheet = wb.sheets[idx]
+        pushUndo(wb)
+        val sheets = wb.sheets.toMutableList().apply {
+            set(idx, sheet.copy(conditionalRules = sheet.conditionalRules.filterNot { it.id == ruleId }))
+        }
+        applyWorkbookUpdate(wb.copy(sheets = sheets))
+    }
+
+    fun setColumnValidation(col: Int, values: List<String>) {
+        val wb = _uiState.value.workbook ?: return
+        val idx = wb.activeSheetIndex
+        val sheet = wb.sheets[idx]
+        pushUndo(wb)
+        val clean = values.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val updated = sheet.validations.filterNot { it.col == col } +
+            if (clean.isNotEmpty()) listOf(DataValidationRule(col, clean)) else emptyList()
+        val sheets = wb.sheets.toMutableList().apply { set(idx, sheet.copy(validations = updated)) }
+        applyWorkbookUpdate(wb.copy(sheets = sheets))
+    }
+
+    fun setColumnFilter(col: Int, query: String) {
+        val wb = _uiState.value.workbook ?: return
+        val idx = wb.activeSheetIndex
+        val sheet = wb.sheets[idx]
+        val nextFilters = sheet.activeFilters.toMutableMap()
+        if (query.isBlank()) nextFilters.remove(col) else nextFilters[col] = query.trim()
+        val sheets = wb.sheets.toMutableList().apply { set(idx, sheet.copy(activeFilters = nextFilters)) }
+        applyWorkbookUpdate(wb.copy(sheets = sheets))
+    }
+
+    fun clearAllFilters() {
+        val wb = _uiState.value.workbook ?: return
+        val idx = wb.activeSheetIndex
+        val sheet = wb.sheets[idx]
+        val sheets = wb.sheets.toMutableList().apply { set(idx, sheet.copy(activeFilters = emptyMap())) }
+        applyWorkbookUpdate(wb.copy(sheets = sheets))
+    }
+
+    fun createPivotTable(rowGroupCol: Int, valueCol: Int, agg: PivotAggregation) {
+        val wb = _uiState.value.workbook ?: return
+        val source = wb.sheets.getOrNull(wb.activeSheetIndex) ?: return
+        pushUndo(wb)
+        val pivotNum = wb.sheets.count { it.name.startsWith("Pivot") } + 1
+        val pivotSheet = SheetProEngine.generatePivotSheet(
+            sourceSheet = source,
+            rowGroupCol = rowGroupCol,
+            valueCol = valueCol,
+            agg = agg,
+            pivotName = "Pivot$pivotNum"
+        )
+        val updated = wb.copy(sheets = wb.sheets + pivotSheet, activeSheetIndex = wb.sheets.size)
+        applyWorkbookUpdate(updated, formulaText = "")
+        _uiState.update { it.copy(statusMessage = "Generated ${pivotSheet.name} (${agg.label})") }
+    }
+
+    fun runGoalSeek(
+        targetRow: Int,
+        targetCol: Int,
+        targetValue: Double,
+        changingRow: Int,
+        changingCol: Int
+    ) {
+        val wb = _uiState.value.workbook ?: return
+        val solved = SheetProEngine.goalSeek(
+            workbook = wb,
+            engine = engine,
+            targetRow = targetRow,
+            targetCol = targetCol,
+            targetValue = targetValue,
+            changingRow = changingRow,
+            changingCol = changingCol
+        )
+        if (solved == null) {
+            _uiState.update { it.copy(statusMessage = "Goal Seek could not converge. Ensure target cell uses a formula referencing the changing cell.") }
+            return
+        }
+        val rounded = String.format("%.4f", solved).trimEnd('0').trimEnd('.')
+        setCellInput(changingRow, changingCol, rounded)
+        _uiState.update {
+            it.copy(
+                selectedRow = changingRow,
+                selectedCol = changingCol,
+                formulaDraft = rounded,
+                statusMessage = "Goal Seek solved ${engine.cellRefLabel(changingRow, changingCol)} = $rounded"
+            )
+        }
+    }
+
+    fun setCellComment(row: Int, col: Int, comment: String) {
+        val wb = _uiState.value.workbook ?: return
+        val idx = wb.activeSheetIndex
+        val sheet = wb.sheets[idx]
+        pushUndo(wb)
+        val cells = sheet.cells.toMutableList()
+        val existingIdx = cells.indexOfFirst { it.row == row && it.col == col }
+        if (existingIdx >= 0) {
+            cells[existingIdx] = cells[existingIdx].copy(comment = comment.trim())
+        } else if (comment.isNotBlank()) {
+            cells.add(CellEntry(row = row, col = col, comment = comment.trim()))
+        }
+        val sheets = wb.sheets.toMutableList().apply { set(idx, sheet.copy(cells = cells)) }
+        applyWorkbookUpdate(wb.copy(sheets = sheets))
+    }
+
+    fun addSparkline(label: String, row: Int, startCol: Int, endCol: Int) {
+        val wb = _uiState.value.workbook ?: return
+        val idx = wb.activeSheetIndex
+        val sheet = wb.sheets[idx]
+        pushUndo(wb)
+        val s = SparklineConfig(
+            label = label.ifBlank { "Row ${row + 1}" },
+            row = row,
+            startCol = minOf(startCol, endCol),
+            endCol = maxOf(startCol, endCol)
+        )
+        val sheets = wb.sheets.toMutableList().apply { set(idx, sheet.copy(sparklines = sheet.sparklines + s)) }
+        applyWorkbookUpdate(wb.copy(sheets = sheets))
+    }
+
+    fun removeSparkline(id: String) {
+        val wb = _uiState.value.workbook ?: return
+        val idx = wb.activeSheetIndex
+        val sheet = wb.sheets[idx]
+        val sheets = wb.sheets.toMutableList().apply {
+            set(idx, sheet.copy(sparklines = sheet.sparklines.filterNot { it.id == id }))
+        }
         applyWorkbookUpdate(wb.copy(sheets = sheets))
     }
 

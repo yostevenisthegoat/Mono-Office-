@@ -1,6 +1,8 @@
 package com.example.monooffice.features.launcher
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Contacts
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Poll
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.TableRows
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.ViewKanban
@@ -51,12 +56,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.monooffice.core.designsystem.LocalMonoColors
 import com.example.monooffice.core.designsystem.LocalMonoStyle
 import com.example.monooffice.core.designsystem.MonoSurfaceCard
@@ -92,19 +101,22 @@ fun AppLauncherScreen(
 
             // ORGANIZATION
             MonoAppDescriptor("tasks", "Mono Tasks", "Local SQLite task lists, priorities & categories", "ORGANIZATION", Icons.Outlined.CheckBox),
-            MonoAppDescriptor("planner", "Mono Planner", "Offline Kanban boards, columns & priority cards", "ORGANIZATION", Icons.Outlined.ViewKanban),
-            MonoAppDescriptor("project", "Mono Project", "Gantt charts, milestones & task dependencies", "ORGANIZATION", Icons.Outlined.Timeline),
+            MonoAppDescriptor("planner", "Mono Planner", "Kanban boards, WIP limits & card checklists", "ORGANIZATION", Icons.Outlined.ViewKanban),
+            MonoAppDescriptor("lists", "Mono Lists", "Custom typed databases with Grid, Board & Gallery views", "ORGANIZATION", Icons.Outlined.TableRows),
+            MonoAppDescriptor("project", "Mono Project", "Gantt charts, critical path, milestones & CSV export", "ORGANIZATION", Icons.Outlined.Timeline),
             MonoAppDescriptor("forms", "Mono Forms", "Offline survey builder, response capture & CSV export", "ORGANIZATION", Icons.Outlined.Poll),
 
-            // DESIGN & MATH
-            MonoAppDescriptor("math", "Mono Math", "Scientific calculator, function plotter & unit converter", "DESIGN & MATH", Icons.Outlined.Calculate),
-            MonoAppDescriptor("draw", "Mono Draw", "Flowcharts, org charts, mind maps, SVG & PNG export", "DESIGN & MATH", Icons.Outlined.Draw),
-            MonoAppDescriptor("whiteboard", "Mono Whiteboard", "Sticky notes & freehand ink brainstorming canvas", "DESIGN & MATH", Icons.Outlined.Brush),
+            // DESIGN & MEDIA
+            MonoAppDescriptor("math", "Mono Math", "Scientific calculator, function plotter & unit converter", "DESIGN & MEDIA", Icons.Outlined.Calculate),
+            MonoAppDescriptor("draw", "Mono Draw", "Flowcharts, swimlanes, layers, snap-to-grid, SVG & PNG", "DESIGN & MEDIA", Icons.Outlined.Draw),
+            MonoAppDescriptor("whiteboard", "Mono Whiteboard", "Sticky notes & freehand ink brainstorming canvas", "DESIGN & MEDIA", Icons.Outlined.Brush),
+            MonoAppDescriptor("lens", "Mono Lens", "CameraX document scanner, crop, filters & PDF export", "DESIGN & MEDIA", Icons.Outlined.CameraAlt),
+            MonoAppDescriptor("clipchamp", "Mono Clipchamp", "Offline video trimmer, title cards & storyboard PDF", "DESIGN & MEDIA", Icons.Outlined.Movie),
 
             // COMMUNICATION
-            MonoAppDescriptor("mail", "Mono Mail", "Offline mailbox, drafts, outbox & .eml import/export", "COMMUNICATION", Icons.Outlined.MailOutline),
-            MonoAppDescriptor("calendar", "Mono Calendar", "Month grid, agenda, recurrence & .ics import/export", "COMMUNICATION", Icons.Outlined.CalendarMonth),
-            MonoAppDescriptor("contacts", "Mono Contacts", "Local address book, groups & .vcf vCard import/export", "COMMUNICATION", Icons.Outlined.Contacts),
+            MonoAppDescriptor("mail", "Mono Mail", "Offline mailbox, inbox rules, signatures & .eml", "COMMUNICATION", Icons.Outlined.MailOutline),
+            MonoAppDescriptor("calendar", "Mono Calendar", "Month, 3-day timeline, reminders & .ics", "COMMUNICATION", Icons.Outlined.CalendarMonth),
+            MonoAppDescriptor("contacts", "Mono Contacts", "Address book, duplicate merge & .vcf import/export", "COMMUNICATION", Icons.Outlined.Contacts),
 
             // UTILITIES
             MonoAppDescriptor("files", "Mono Files", "Folders, SAF import/export, trash & local storage", "UTILITIES", Icons.Outlined.FolderOpen),
@@ -133,23 +145,50 @@ fun AppLauncherScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column {
-                    Text(
-                        text = "MonoOffice Suite (${apps.size} Apps)",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = colors.primaryText
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(116.dp)
+                        .clip(RoundedCornerShape(style.cardRadius))
+                        .border(1.dp, colors.borderStrong, RoundedCornerShape(style.cardRadius))
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_suite_showcase),
+                        contentDescription = "MonoOffice Suite Showcase",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
                     )
-                    Text(
-                        text = "Every Microsoft 365 & Office workflow, 100% local and free forever.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondaryText
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0x660E1015), Color(0xEE0E1015))
+                                )
+                            )
                     )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(16.dp)
+                    ) {
+                        Text(
+                            text = "MonoOffice Suite • ${apps.size} Apps",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFFF5F7FA)
+                        )
+                        Text(
+                            text = "Every Microsoft 365 & Office workflow, 100% local and free forever.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFD0D5E0)
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search all 20 suite apps...") },
+                    placeholder = { Text("Search all 23 suite apps...") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -237,10 +276,10 @@ private fun appAccentColor(id: String): Color {
     val colors = LocalMonoColors.current
     return when (id) {
         "writer", "mail", "loop" -> colors.writerAccent
-        "sheets", "project", "database" -> colors.sheetsAccent
-        "slides", "publisher", "forms" -> colors.slidesAccent
+        "sheets", "project", "database", "lists" -> colors.sheetsAccent
+        "slides", "publisher", "forms", "clipchamp" -> colors.slidesAccent
         "notebook", "whiteboard", "automate" -> colors.notebookAccent
-        "pdf" -> colors.pdfAccent
+        "pdf", "lens" -> colors.pdfAccent
         "tasks", "planner", "calendar" -> colors.tasksAccent
         "math", "draw" -> colors.mathAccent
         "files", "contacts" -> colors.filesAccent

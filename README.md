@@ -22,24 +22,29 @@ Unlike cloud-locked office suites, MonoOffice keeps every document, spreadsheet,
 
 ---
 
-## ✨ Core Features (20 Local Suite Apps)
+## ✨ Core Features (23 Local Suite Apps)
 
-- **📝 Mono Writer (`.modoc`) & 📰 Mono Publisher & 🧩 Mono Loop**
-  - Word processor with rich text spans, tables, headings, lists, page layout (`A4`/`Letter`/`Legal`), regex Find & Replace, Undo/Redo, Version History, ODT/DOCX import, and PDF/ODT/MD/TXT export.
-  - Print layout studio (Newsletter, Flyer, Brochure, Card templates) with vector PDF export, plus modular block workspace pages in Mono Loop.
-- **📊 Mono Sheets (`.mosheet`) & 🗄️ Mono Database**
-  - Virtualized spreadsheet with 35+ formula functions, cross-sheet references, circular-reference detection (`#CIRC!`), Column/Line/Pie charts, and CSV/TSV I/O.
-  - Isolated local SQLite workbench (`Mono Database`) with visual table builder, row editor, SQL runner, and CSV export.
-- **🎞️ Mono Slides (`.moslide`) & 🎨 Mono Draw & 🖍️ Mono Whiteboard**
-  - Multi-slide presentation editor with Presenter Mode, vector Flowchart/Org/Mind-Map/UML diagrammer (SVG & PNG export), and freehand sticky-note Whiteboard.
-- **📓 Mono Notebook (`.monote`) & 📄 Mono PDF**
-  - Multi-section notebook with checklists, grid/ruled pages, stylus ink, plus a local `PdfRenderer` viewer with zoom and highlight annotations.
-- **📬 Mono Mail, 📅 Mono Calendar & 📇 Mono Contacts**
-  - Offline local mailbox/outbox (`.eml` import/export), interactive Month/Agenda calendar (`.ics` import/export), and searchable group address book (`.vcf` vCard 3.0 import/export).
-- **✅ Mono Tasks, 📋 Mono Planner, 📈 Mono Project, 📝 Mono Forms, ⚙️ Mono Automate & 🧮 Mono Math**
-  - SQLite task lists, Kanban boards, Canvas Gantt scheduling with milestones & dependencies, offline survey builder + CSV export, local workflow automation, and scientific calculator/plotter.
+- **📝 Mono Writer Pro (`.modoc`) & 📰 Mono Publisher Pro & 🧩 Mono Loop**
+  - Word processor with Track Changes (Accept/Reject diffs), Threaded Comments, Auto Table of Contents, Styles Gallery, Header/Footer, Footnotes, Word Count, Mail Merge (`{{Field}}` from Contacts/CSV), ODT/DOCX import, and DOCX/ODT/PDF/MD/TXT export.
+  - Multi-page print layout studio (`Mono Publisher`) with vector multi-page PDF export, plus modular block workspace pages in `Mono Loop`.
+- **📊 Mono Sheets Pro (`.mosheet`) & 🗄️ Mono Database & 🗂️ Mono Lists**
+  - Spreadsheet with 35+ formulas, cross-sheet references, Freeze Panes, Sort & AutoFilter, Data Validation dropdowns, Conditional Formatting & Data Bars, Pivot Table Summaries, Goal Seek Solver, Cell Notes, Charts, and CSV/TSV I/O.
+  - Isolated local SQLite workbench (`Mono Database`) and structured `Mono Lists` tracker with Issue/Inventory/Expense templates and Grid/Board/Gallery views + CSV export.
+- **🎞️ Mono Slides Pro (`.moslide`) & 🎨 Mono Draw Pro & 🖍️ Mono Whiteboard**
+  - Presentation editor with Slide Master branding, SmartAlign snap guides, Presenter Mode with live timer, slide reordering, and 16:9 vector PDF handouts export.
+  - Vector diagrammer (`Mono Draw`) with Snap-to-Grid, Swimlane bands, Layer visibility, SVG/PNG export, plus freehand `Mono Whiteboard`.
+- **📓 Mono Notebook Pro (`.monote`) & 📄 Mono PDF Pro & 📷 Mono Lens**
+  - Notebook with cross-notebook Search, Tags, Audio Memo recording/playback, checklists, ink canvas, and Markdown/PDF page export.
+  - Local `PdfRenderer` + `PdfDocument` Pro suite: Merge PDFs, Split/Extract pages, Page Organizer (reorder/rotate), Digital Handwritten Signature stamps, fillable form text boxes, and flattened PDF export.
+  - `Mono Lens` CameraX document scanner + photo picker with crop/rotation/B&W scan enhancement and multi-page PDF export.
+- **🎬 Mono Clipchamp**
+  - 100% local video trimmer & storyboard tool using native Android `MediaExtractor` / `MediaMuxer` with timeline thumbnail strip, title card overlay, trimmed MP4 export, and Storyboard PDF export.
+- **📬 Mono Mail Pro, 📅 Mono Calendar Pro & 📇 Mono Contacts Pro**
+  - Offline mailbox with automated Inbox Rules, custom Email Signatures, and `.eml` I/O; Day/3-Day/Agenda/Month Calendar with local reminder alarms and `.ics` I/O; Address Book with Duplicate Merge and `.vcf` vCard 3.0 I/O.
+- **✅ Mono Tasks, 📋 Mono Planner Pro, 📈 Mono Project Pro, 📝 Mono Forms, ⚙️ Mono Automate & 🧮 Mono Math**
+  - SQLite tasks, Kanban Planner with column WIP limits & card checklists, Gantt Project with Critical Path highlighting & CSV export, offline survey builder, local workflow automation, and scientific calculator/plotter.
 - **📁 Mono Files & Local Backup/Restore**
-  - Folder organization, file-type filtering, search, sorting, Trash recovery, and verified `.mobackup.zip` backup/restore via Storage Access Framework.
+  - Folder organization, search, Trash recovery, and verified `.mobackup.zip` backup/restore via Storage Access Framework.
 
 ---
 

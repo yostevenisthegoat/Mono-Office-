@@ -30,10 +30,14 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.ViewStream
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,6 +102,7 @@ fun DrawScreen(
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
     var connectMode by remember { mutableStateOf(false) }
     var showEditNode by remember { mutableStateOf(false) }
+    var showLayersDialog by remember { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
 
@@ -127,6 +132,9 @@ fun DrawScreen(
     val currentWs = workspaces.find { it.id == selectedWsId }
     val diagram = remember(currentWs) {
         currentWs?.let { runCatching { adapter.fromJson(it.payloadJson) }.getOrNull() } ?: DrawDiagramData()
+    }
+    val visibleNodes = remember(diagram) {
+        diagram.nodes.filter { it.layer !in diagram.hiddenLayers }
     }
 
     fun saveDiagram(newData: DrawDiagramData) {
@@ -221,6 +229,24 @@ fun DrawScreen(
                 leadingIcon = { Icon(Icons.Outlined.Link, null, modifier = Modifier.size(16.dp)) },
                 label = { Text(if (connectMode) "Tap Target..." else "Connect") }
             )
+            FilterChip(
+                selected = diagram.snapToGrid,
+                onClick = { saveDiagram(diagram.copy(snapToGrid = !diagram.snapToGrid)) },
+                leadingIcon = { Icon(Icons.Outlined.GridOn, null, modifier = Modifier.size(16.dp)) },
+                label = { Text("Snap") }
+            )
+            FilterChip(
+                selected = diagram.showSwimlanes,
+                onClick = { saveDiagram(diagram.copy(showSwimlanes = !diagram.showSwimlanes)) },
+                leadingIcon = { Icon(Icons.Outlined.ViewStream, null, modifier = Modifier.size(16.dp)) },
+                label = { Text("Swimlanes") }
+            )
+            FilterChip(
+                selected = diagram.hiddenLayers.isNotEmpty(),
+                onClick = { showLayersDialog = true },
+                leadingIcon = { Icon(Icons.Outlined.Layers, null, modifier = Modifier.size(16.dp)) },
+                label = { Text("Layers") }
+            )
             if (selectedNodeId != null) {
                 OutlinedButton(onClick = { showEditNode = true }) {
                     Icon(Icons.Outlined.Edit, null, modifier = Modifier.size(16.dp))
@@ -263,11 +289,11 @@ fun DrawScreen(
                 .background(colors.surface)
                 .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                 .onSizeChanged { canvasSize = it }
-                .pointerInput(diagram, selectedNodeId, connectMode, canvasSize) {
+                .pointerInput(diagram, visibleNodes, selectedNodeId, connectMode, canvasSize) {
                     detectTapGestures { tap ->
                         val w = canvasSize.width.toFloat().coerceAtLeast(1f)
                         val h = canvasSize.height.toFloat().coerceAtLeast(1f)
-                        val hit = diagram.nodes.lastOrNull { n ->
+                        val hit = visibleNodes.lastOrNull { n ->
                             hypot(tap.x - n.xRatio * w, tap.y - n.yRatio * h) <= 105f
                         }
                         if (hit != null) {
@@ -283,7 +309,7 @@ fun DrawScreen(
                         }
                     }
                 }
-                .pointerInput(diagram.nodes, canvasSize) {
+                .pointerInput(diagram.nodes, diagram.snapToGrid, diagram.hiddenLayers, canvasSize) {
                     var draggingId: String? = null
                     var liveNodes = diagram.nodes
                     detectDragGestures(
@@ -291,7 +317,7 @@ fun DrawScreen(
                             val w = canvasSize.width.toFloat().coerceAtLeast(1f)
                             val h = canvasSize.height.toFloat().coerceAtLeast(1f)
                             liveNodes = diagram.nodes
-                            draggingId = liveNodes.lastOrNull { n ->
+                            draggingId = visibleNodes.lastOrNull { n ->
                                 hypot(start.x - n.xRatio * w, start.y - n.yRatio * h) <= 115f
                             }?.id
                             if (draggingId != null) selectedNodeId = draggingId
@@ -303,10 +329,11 @@ fun DrawScreen(
                             val h = canvasSize.height.toFloat().coerceAtLeast(1f)
                             liveNodes = liveNodes.map { n ->
                                 if (n.id == id) {
-                                    n.copy(
-                                        xRatio = (n.xRatio + dragAmount.x / w).coerceIn(0.08f, 0.92f),
-                                        yRatio = (n.yRatio + dragAmount.y / h).coerceIn(0.08f, 0.92f)
-                                    )
+                                    val rawX = (n.xRatio + dragAmount.x / w).coerceIn(0.08f, 0.92f)
+                                    val rawY = (n.yRatio + dragAmount.y / h).coerceIn(0.08f, 0.92f)
+                                    val snappedX = if (diagram.snapToGrid) (kotlin.math.round(rawX / 0.025f) * 0.025f) else rawX
+                                    val snappedY = if (diagram.snapToGrid) (kotlin.math.round(rawY / 0.025f) * 0.025f) else rawY
+                                    n.copy(xRatio = snappedX, yRatio = snappedY)
                                 } else n
                             }
                             saveDiagram(diagram.copy(nodes = liveNodes))
@@ -329,10 +356,31 @@ fun DrawScreen(
                     gx += step
                 }
 
+                // Swimlanes
+                if (diagram.showSwimlanes && diagram.swimlanes.isNotEmpty()) {
+                    val laneH = h / diagram.swimlanes.size
+                    diagram.swimlanes.forEachIndexed { idx, laneTitle ->
+                        val topY = idx * laneH
+                        if (idx > 0) {
+                            drawLine(colors.borderStrong, Offset(0f, topY), Offset(w, topY), strokeWidth = 2f)
+                        }
+                        drawContext.canvas.nativeCanvas.drawText(
+                            laneTitle.uppercase(),
+                            18f,
+                            topY + 28f,
+                            Paint().apply {
+                                color = colors.secondaryText.toArgb()
+                                textSize = 24f
+                                isAntiAlias = true
+                            }
+                        )
+                    }
+                }
+
                 // Connectors
                 diagram.connectors.forEach { conn ->
-                    val from = diagram.nodes.find { it.id == conn.fromNodeId }
-                    val to = diagram.nodes.find { it.id == conn.toNodeId }
+                    val from = visibleNodes.find { it.id == conn.fromNodeId }
+                    val to = visibleNodes.find { it.id == conn.toNodeId }
                     if (from != null && to != null) {
                         val p1 = Offset(from.xRatio * w, from.yRatio * h)
                         val p2 = Offset(to.xRatio * w, to.yRatio * h)
@@ -342,7 +390,7 @@ fun DrawScreen(
                 }
 
                 // Nodes
-                diagram.nodes.forEach { node ->
+                visibleNodes.forEach { node ->
                     val cx = node.xRatio * w
                     val cy = node.yRatio * h
                     val nodeColor = parseHexColorSafe(node.colorHex, colors.accent)
@@ -404,6 +452,7 @@ fun DrawScreen(
         var label by remember(selNode.id) { mutableStateOf(selNode.label) }
         var shape by remember(selNode.id) { mutableStateOf(selNode.shape) }
         var colorHex by remember(selNode.id) { mutableStateOf(selNode.colorHex) }
+        var layer by remember(selNode.id) { mutableStateOf(selNode.layer) }
 
         AlertDialog(
             onDismissRequest = { showEditNode = false },
@@ -411,6 +460,7 @@ fun DrawScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = layer, onValueChange = { layer = it }, label = { Text("Layer") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text("SHAPE", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         NODE_SHAPES.forEach { s ->
@@ -434,13 +484,43 @@ fun DrawScreen(
             confirmButton = {
                 Button(onClick = {
                     val updated = diagram.nodes.map {
-                        if (it.id == selNode.id) it.copy(label = label.trim().ifEmpty { "Node" }, shape = shape, colorHex = colorHex) else it
+                        if (it.id == selNode.id) it.copy(label = label.trim().ifEmpty { "Node" }, shape = shape, colorHex = colorHex, layer = layer.trim().ifEmpty { "Default" }) else it
                     }
                     saveDiagram(diagram.copy(nodes = updated))
                     showEditNode = false
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showEditNode = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showLayersDialog) {
+        val allLayers = remember(diagram.nodes) {
+            (listOf("Default", "Architecture", "Annotations") + diagram.nodes.map { it.layer }).distinct()
+        }
+        AlertDialog(
+            onDismissRequest = { showLayersDialog = false },
+            title = { Text("Diagram Layers") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    allLayers.forEach { l ->
+                        val visible = l !in diagram.hiddenLayers
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = visible,
+                                onCheckedChange = { show ->
+                                    val nextHidden = if (show) diagram.hiddenLayers - l else (diagram.hiddenLayers + l).distinct()
+                                    saveDiagram(diagram.copy(hiddenLayers = nextHidden))
+                                }
+                            )
+                            Text("$l (${diagram.nodes.count { it.layer == l }} nodes)")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLayersDialog = false }) { Text("Done") }
+            }
         )
     }
 }

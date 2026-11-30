@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Lock
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Reply
+import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
@@ -87,15 +89,22 @@ fun MailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val allMail by suiteRepository.allMail.collectAsStateWithLifecycle(initialValue = emptyList())
+    val mailRules by suiteRepository.allMailRules.collectAsStateWithLifecycle(initialValue = emptyList())
+    val mailSignatures by suiteRepository.allMailSignatures.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var activeFolder by remember { mutableStateOf("INBOX") }
     var searchQuery by remember { mutableStateOf("") }
     var selectedMailId by remember { mutableStateOf<String?>(null) }
     var composeTarget by remember { mutableStateOf<MailMessageEntity?>(null) }
     var showCompose by remember { mutableStateOf(false) }
+    var showRulesDialog by remember { mutableStateOf(false) }
+    var showSignaturesDialog by remember { mutableStateOf(false) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
 
     val selectedMail = remember(allMail, selectedMailId) { allMail.find { it.id == selectedMailId } }
+    val defaultSignature = remember(mailSignatures) {
+        mailSignatures.firstOrNull { it.isDefault } ?: mailSignatures.firstOrNull()
+    }
 
     BackHandler {
         if (selectedMail != null) selectedMailId = null else onNavigateBack()
@@ -126,10 +135,10 @@ fun MailScreen(
         if (uri != null) {
             val raw = readTextFromUri(context, uri)
             if (raw != null) {
-                val parsed = parseEmlMessage(raw)
+                val parsed = MailRuleEngine.applyRulesToMessage(parseEmlMessage(raw), mailRules)
                 scope.launch { suiteRepository.upsertMail(parsed) }
-                activeFolder = "INBOX"
-                statusNotice = "Imported message into local Inbox."
+                activeFolder = parsed.folder
+                statusNotice = "Imported message into ${parsed.folder}."
             } else {
                 statusNotice = "Could not read selected .eml file."
             }
@@ -151,13 +160,19 @@ fun MailScreen(
     Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
         Column(modifier = Modifier.fillMaxSize()) {
             SuiteTopBar(
-                title = "Mono Mail",
+                title = "Mono Mail Pro",
                 subtitle = "$activeFolder • ${visibleMail.size} message(s)",
                 onNavigateBack = {
                     if (selectedMail != null) selectedMailId = null else onNavigateBack()
                 },
                 backTestTag = "mail_back_button"
             ) {
+                IconButton(onClick = { showRulesDialog = true }, modifier = Modifier.testTag("mail_rules_button")) {
+                    Icon(Icons.Outlined.Rule, contentDescription = "Inbox Rules", tint = colors.primaryText)
+                }
+                IconButton(onClick = { showSignaturesDialog = true }, modifier = Modifier.testTag("mail_signatures_button")) {
+                    Icon(Icons.Outlined.Draw, contentDescription = "Signatures", tint = colors.primaryText)
+                }
                 IconButton(onClick = { importEmlLauncher.launch(arrayOf("message/rfc822", "text/plain", "*/*")) }) {
                     Icon(Icons.Outlined.FileOpen, contentDescription = "Import .eml", tint = colors.primaryText)
                 }
@@ -320,7 +335,14 @@ fun MailScreen(
         var to by remember { mutableStateOf(composeTarget?.toAddress ?: "") }
         var cc by remember { mutableStateOf(composeTarget?.ccAddress ?: "") }
         var subject by remember { mutableStateOf(composeTarget?.subject ?: "") }
-        var body by remember { mutableStateOf(composeTarget?.body ?: "") }
+        val initialBody = remember(composeTarget, defaultSignature) {
+            val base = composeTarget?.body ?: ""
+            val sig = defaultSignature?.signatureText.orEmpty()
+            if (sig.isNotBlank() && !base.contains(sig)) {
+                if (base.isBlank()) "\n\n--\n$sig" else "$base\n\n--\n$sig"
+            } else base
+        }
+        var body by remember { mutableStateOf(initialBody) }
 
         AlertDialog(
             onDismissRequest = { showCompose = false },
@@ -380,6 +402,38 @@ fun MailScreen(
                     TextButton(onClick = { showCompose = false }) { Text("Cancel") }
                 }
             }
+        )
+    }
+
+    if (showRulesDialog) {
+        MailRulesDialog(
+            rules = mailRules,
+            onUpsertRule = { r -> scope.launch { suiteRepository.upsertMailRule(r) } },
+            onDeleteRule = { id -> scope.launch { suiteRepository.deleteMailRule(id) } },
+            onRunRulesNow = {
+                scope.launch {
+                    var updatedCount = 0
+                    allMail.filter { it.folder == "INBOX" }.forEach { msg ->
+                        val next = MailRuleEngine.applyRulesToMessage(msg, mailRules)
+                        if (next != msg) {
+                            suiteRepository.upsertMail(next)
+                            updatedCount++
+                        }
+                    }
+                    statusNotice = "Applied rules to Inbox ($updatedCount message(s) updated)."
+                }
+                showRulesDialog = false
+            },
+            onDismiss = { showRulesDialog = false }
+        )
+    }
+
+    if (showSignaturesDialog) {
+        MailSignaturesDialog(
+            signatures = mailSignatures,
+            onUpsertSignature = { sig -> scope.launch { suiteRepository.upsertMailSignature(sig) } },
+            onDeleteSignature = { id -> scope.launch { suiteRepository.deleteMailSignature(id) } },
+            onDismiss = { showSignaturesDialog = false }
         )
     }
 }
