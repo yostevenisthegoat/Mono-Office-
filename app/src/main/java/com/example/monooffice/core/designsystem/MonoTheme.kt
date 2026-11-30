@@ -14,18 +14,14 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
-val MonoShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(10.dp),
-    extraLarge = RoundedCornerShape(12.dp)
-)
-
 @Composable
 fun MonoOfficeTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
     accentOption: AccentOption = AccentOption.BLUE,
+    surfaceStyle: ThemeSurfaceStyle = ThemeSurfaceStyle.CLASSIC,
+    cornerStyle: CornerStyle = CornerStyle.BALANCED,
+    uiDensity: UiDensity = UiDensity.STANDARD,
+    customAccentHex: String? = null,
     fontScale: Float = 1.0f,
     reducedMotion: Boolean = false,
     content: @Composable () -> Unit
@@ -35,7 +31,24 @@ fun MonoOfficeTheme(
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
     }
-    val monoColors = buildMonoColors(dark = isDark, accentOption = accentOption)
+    val monoColors = buildMonoColors(
+        dark = isDark,
+        accentOption = accentOption,
+        surfaceStyle = surfaceStyle,
+        customAccentHex = customAccentHex
+    )
+    val styleSpec = MonoStyleSpec(
+        cardRadius = cornerStyle.cardRadiusDp.dp,
+        buttonRadius = cornerStyle.buttonRadiusDp.dp,
+        densityMultiplier = uiDensity.paddingMultiplier
+    )
+    val shapes = Shapes(
+        extraSmall = RoundedCornerShape((cornerStyle.buttonRadiusDp * 0.6f).dp),
+        small = RoundedCornerShape(cornerStyle.buttonRadiusDp.dp),
+        medium = RoundedCornerShape(cornerStyle.cardRadiusDp.dp),
+        large = RoundedCornerShape((cornerStyle.cardRadiusDp + 2f).dp),
+        extraLarge = RoundedCornerShape((cornerStyle.cardRadiusDp + 4f).dp)
+    )
     val colorScheme = if (isDark) {
         darkColorScheme(
             primary = monoColors.accent,
@@ -93,12 +106,13 @@ fun MonoOfficeTheme(
 
     CompositionLocalProvider(
         LocalMonoColors provides monoColors,
+        LocalMonoStyle provides styleSpec,
         LocalReducedMotion provides reducedMotion
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = buildMonoTypography(fontScale),
-            shapes = MonoShapes,
+            shapes = shapes,
             content = content
         )
     }

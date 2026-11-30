@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Draw
@@ -30,16 +31,18 @@ import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Poll
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Timeline
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.ViewKanban
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.monooffice.core.designsystem.LocalMonoColors
+import com.example.monooffice.core.designsystem.LocalMonoStyle
 import com.example.monooffice.core.designsystem.MonoSurfaceCard
 import com.example.monooffice.core.designsystem.MonoTagChip
 
@@ -64,8 +68,7 @@ data class MonoAppDescriptor(
     val description: String,
     val category: String,
     val icon: ImageVector,
-    val isAvailableNow: Boolean,
-    val roadmapNote: String = ""
+    val isAvailableNow: Boolean = true
 )
 
 @Composable
@@ -73,42 +76,53 @@ fun AppLauncherScreen(
     onLaunchApp: (String) -> Unit
 ) {
     val colors = LocalMonoColors.current
-    var roadmapDialogApp by remember { mutableStateOf<MonoAppDescriptor?>(null) }
+    val style = LocalMonoStyle.current
+    var searchQuery by remember { mutableStateOf("") }
 
     val apps = remember {
         listOf(
             // DOCUMENTS
-            MonoAppDescriptor("writer", "Mono Writer", "Offline word processor (.modoc, ODT, DOCX, PDF)", "DOCUMENTS", Icons.Outlined.Description, true),
-            MonoAppDescriptor("sheets", "Mono Sheets", "Virtualized spreadsheets & formula engine (.mosheet, CSV)", "DOCUMENTS", Icons.Outlined.TableChart, true),
-            MonoAppDescriptor("slides", "Mono Slides", "Slide deck editor & presenter mode (.moslide)", "DOCUMENTS", Icons.Outlined.Slideshow, true),
-            MonoAppDescriptor("notebook", "Mono Notebook", "Sections, pages, checklists & ink canvas (.monote)", "DOCUMENTS", Icons.Outlined.EditNote, true),
-            MonoAppDescriptor("pdf", "Mono PDF", "Local PDF reader, zoom & freehand annotation overlay", "DOCUMENTS", Icons.Outlined.PictureAsPdf, true),
-            MonoAppDescriptor("publisher", "Mono Publisher", "Page-based brochures & print layouts", "DOCUMENTS", Icons.Outlined.Newspaper, false, "Scheduled for Phase 5 of the MonoOffice roadmap."),
+            MonoAppDescriptor("writer", "Mono Writer", "Offline word processor (.modoc, ODT, DOCX, PDF)", "DOCUMENTS", Icons.Outlined.Description),
+            MonoAppDescriptor("sheets", "Mono Sheets", "Virtualized spreadsheets & formula engine (.mosheet, CSV)", "DOCUMENTS", Icons.Outlined.TableChart),
+            MonoAppDescriptor("slides", "Mono Slides", "Slide deck editor & presenter mode (.moslide)", "DOCUMENTS", Icons.Outlined.Slideshow),
+            MonoAppDescriptor("notebook", "Mono Notebook", "Sections, pages, checklists & ink canvas (.monote)", "DOCUMENTS", Icons.Outlined.EditNote),
+            MonoAppDescriptor("pdf", "Mono PDF", "Local PDF reader, zoom & freehand annotation overlay", "DOCUMENTS", Icons.Outlined.PictureAsPdf),
+            MonoAppDescriptor("publisher", "Mono Publisher", "Flyers, brochures, newsletters & local PDF export", "DOCUMENTS", Icons.Outlined.Newspaper),
+            MonoAppDescriptor("loop", "Mono Loop", "Modular block workspace pages, callouts & checklists", "DOCUMENTS", Icons.Outlined.ViewAgenda),
 
-            // ORGANIZATION & MATH
-            MonoAppDescriptor("tasks", "Mono Tasks", "Local SQLite task lists, priorities & categories", "ORGANIZATION", Icons.Outlined.CheckBox, true),
-            MonoAppDescriptor("planner", "Mono Planner", "Offline Kanban boards & milestones", "ORGANIZATION", Icons.Outlined.ViewKanban, false, "Scheduled for Phase 5 of the MonoOffice roadmap."),
-            MonoAppDescriptor("project", "Mono Project", "Gantt charts & critical-path scheduling", "ORGANIZATION", Icons.Outlined.Timeline, false, "Scheduled for Phase 5 of the MonoOffice roadmap."),
-            MonoAppDescriptor("forms", "Mono Forms", "Offline survey builder & CSV export", "ORGANIZATION", Icons.Outlined.Poll, false, "Scheduled for Phase 5 of the MonoOffice roadmap."),
+            // ORGANIZATION
+            MonoAppDescriptor("tasks", "Mono Tasks", "Local SQLite task lists, priorities & categories", "ORGANIZATION", Icons.Outlined.CheckBox),
+            MonoAppDescriptor("planner", "Mono Planner", "Offline Kanban boards, columns & priority cards", "ORGANIZATION", Icons.Outlined.ViewKanban),
+            MonoAppDescriptor("project", "Mono Project", "Gantt charts, milestones & task dependencies", "ORGANIZATION", Icons.Outlined.Timeline),
+            MonoAppDescriptor("forms", "Mono Forms", "Offline survey builder, response capture & CSV export", "ORGANIZATION", Icons.Outlined.Poll),
 
             // DESIGN & MATH
-            MonoAppDescriptor("math", "Mono Math", "Scientific calculator, function plotter & unit converter", "DESIGN & MATH", Icons.Outlined.Calculate, true),
-            MonoAppDescriptor("draw", "Mono Draw", "Flowcharts, UML & SVG diagramming", "DESIGN & MATH", Icons.Outlined.Draw, false, "Scheduled for Phase 5 of the MonoOffice roadmap."),
-            MonoAppDescriptor("whiteboard", "Mono Whiteboard", "Infinite canvas, sticky notes & mind maps", "DESIGN & MATH", Icons.Outlined.Brush, false, "Scheduled for Phase 5 of the MonoOffice roadmap."),
+            MonoAppDescriptor("math", "Mono Math", "Scientific calculator, function plotter & unit converter", "DESIGN & MATH", Icons.Outlined.Calculate),
+            MonoAppDescriptor("draw", "Mono Draw", "Flowcharts, org charts, mind maps, SVG & PNG export", "DESIGN & MATH", Icons.Outlined.Draw),
+            MonoAppDescriptor("whiteboard", "Mono Whiteboard", "Sticky notes & freehand ink brainstorming canvas", "DESIGN & MATH", Icons.Outlined.Brush),
 
             // COMMUNICATION
-            MonoAppDescriptor("mail", "Mono Mail", "Offline-first IMAP/SMTP client with local outbox", "COMMUNICATION", Icons.Outlined.MailOutline, false, "Scheduled for Phase 5 (isolated optional mail transport)."),
-            MonoAppDescriptor("calendar", "Mono Calendar", "Local calendars, agenda & ICS import/export", "COMMUNICATION", Icons.Outlined.CalendarMonth, false, "Scheduled for Phase 5 of the MonoOffice roadmap."),
-            MonoAppDescriptor("contacts", "Mono Contacts", "Local address book & vCard import/export", "COMMUNICATION", Icons.Outlined.Contacts, false, "Scheduled for Phase 5 of the MonoOffice roadmap."),
+            MonoAppDescriptor("mail", "Mono Mail", "Offline mailbox, drafts, outbox & .eml import/export", "COMMUNICATION", Icons.Outlined.MailOutline),
+            MonoAppDescriptor("calendar", "Mono Calendar", "Month grid, agenda, recurrence & .ics import/export", "COMMUNICATION", Icons.Outlined.CalendarMonth),
+            MonoAppDescriptor("contacts", "Mono Contacts", "Local address book, groups & .vcf vCard import/export", "COMMUNICATION", Icons.Outlined.Contacts),
 
             // UTILITIES
-            MonoAppDescriptor("files", "Mono Files", "Folders, SAF import/export, trash & local storage", "UTILITIES", Icons.Outlined.FolderOpen, true),
-            MonoAppDescriptor("database", "Mono Database", "Local SQLite schema builder & SQL runner", "UTILITIES", Icons.Outlined.Storage, false, "Scheduled for Phase 5 of the MonoOffice roadmap."),
-            MonoAppDescriptor("automate", "Mono Automate", "Sandboxed local workflow automation", "UTILITIES", Icons.Outlined.AutoMode, false, "Scheduled for Phase 5 of the MonoOffice roadmap.")
+            MonoAppDescriptor("files", "Mono Files", "Folders, SAF import/export, trash & local storage", "UTILITIES", Icons.Outlined.FolderOpen),
+            MonoAppDescriptor("database", "Mono Database", "Isolated SQLite table builder, SQL runner & CSV export", "UTILITIES", Icons.Outlined.Storage),
+            MonoAppDescriptor("automate", "Mono Automate", "Sandboxed local workflows & backup automation", "UTILITIES", Icons.Outlined.AutoMode)
         )
     }
 
-    val grouped = remember(apps) { apps.groupBy { it.category } }
+    val filteredApps = remember(apps, searchQuery) {
+        if (searchQuery.isBlank()) apps
+        else apps.filter {
+            it.name.contains(searchQuery, ignoreCase = true) ||
+                it.description.contains(searchQuery, ignoreCase = true) ||
+                it.category.contains(searchQuery, ignoreCase = true)
+        }
+    }
+
+    val grouped = remember(filteredApps) { filteredApps.groupBy { it.category } }
 
     LazyColumn(
         modifier = Modifier
@@ -116,19 +130,37 @@ fun AppLauncherScreen(
             .background(colors.background)
             .padding(horizontal = 16.dp),
         contentPadding = PaddingValues(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Column {
-                Text(
-                    text = "MonoOffice Suite",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.primaryText
-                )
-                Text(
-                    text = "All applications operate 100% locally with zero ads or subscriptions.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.secondaryText
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column {
+                    Text(
+                        text = "MonoOffice Suite (${apps.size} Apps)",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.primaryText
+                    )
+                    Text(
+                        text = "Every Microsoft 365 & Office workflow, 100% local and free forever.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.secondaryText
+                    )
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search all 20 suite apps...") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(style.buttonRadius),
+                    modifier = Modifier.fillMaxWidth().testTag("launcher_search_input")
                 )
             }
         }
@@ -144,10 +176,7 @@ fun AppLauncherScreen(
                     categoryApps.forEach { app ->
                         val accent = appAccentColor(app.id)
                         MonoSurfaceCard(
-                            onClick = {
-                                if (app.isAvailableNow) onLaunchApp(app.id)
-                                else roadmapDialogApp = app
-                            },
+                            onClick = { onLaunchApp(app.id) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("launcher_app_${app.id}")
@@ -161,14 +190,14 @@ fun AppLauncherScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(42.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(accent.copy(alpha = if (app.isAvailableNow) 0.16f else 0.07f)),
+                                        .clip(RoundedCornerShape(style.buttonRadius))
+                                        .background(accent.copy(alpha = 0.16f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = app.icon,
                                         contentDescription = null,
-                                        tint = if (app.isAvailableNow) accent else colors.disabledText,
+                                        tint = accent,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -181,12 +210,9 @@ fun AppLauncherScreen(
                                         Text(
                                             text = app.name,
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = if (app.isAvailableNow) colors.primaryText else colors.secondaryText
+                                            color = colors.primaryText
                                         )
-                                        MonoTagChip(
-                                            label = if (app.isAvailableNow) "READY" else "ROADMAP",
-                                            accent = if (app.isAvailableNow) accent else colors.disabledText
-                                        )
+                                        MonoTagChip(label = "READY", accent = accent)
                                     }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
@@ -204,36 +230,20 @@ fun AppLauncherScreen(
             }
         }
     }
-
-    roadmapDialogApp?.let { app ->
-        AlertDialog(
-            onDismissRequest = { roadmapDialogApp = null },
-            title = { Text(app.name) },
-            text = {
-                Text(
-                    text = "${app.description}\n\nStatus: ${app.roadmapNote}\n\nMonoOffice builds each engine from scratch with zero fake screens or mock behavior.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { roadmapDialogApp = null }) { Text("OK") }
-            }
-        )
-    }
 }
 
 @Composable
 private fun appAccentColor(id: String): Color {
     val colors = LocalMonoColors.current
     return when (id) {
-        "writer" -> colors.writerAccent
-        "sheets" -> colors.sheetsAccent
-        "slides" -> colors.slidesAccent
-        "notebook" -> colors.notebookAccent
+        "writer", "mail", "loop" -> colors.writerAccent
+        "sheets", "project", "database" -> colors.sheetsAccent
+        "slides", "publisher", "forms" -> colors.slidesAccent
+        "notebook", "whiteboard", "automate" -> colors.notebookAccent
         "pdf" -> colors.pdfAccent
-        "tasks" -> colors.tasksAccent
-        "math" -> colors.mathAccent
-        "files" -> colors.filesAccent
-        else -> colors.secondaryText
+        "tasks", "planner", "calendar" -> colors.tasksAccent
+        "math", "draw" -> colors.mathAccent
+        "files", "contacts" -> colors.filesAccent
+        else -> colors.accent
     }
 }

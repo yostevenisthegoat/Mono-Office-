@@ -48,7 +48,7 @@ data class PackageManifest(
     val createdAt: Long,
     val updatedAt: Long,
     val contentSha256: String,
-    val appVersion: String = "0.1.0"
+    val appVersion: String = "1.0.0"
 )
 
 data class DocumentMetadata(

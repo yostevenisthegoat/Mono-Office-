@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
@@ -49,8 +48,9 @@ fun MonoSurfaceCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalMonoColors.current
+    val style = LocalMonoStyle.current
     val bg = if (elevated) colors.elevatedSurface else colors.surface
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(style.cardRadius)
     Surface(
         modifier = modifier
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
@@ -68,12 +68,14 @@ fun MonoLogoMark(
     size: Dp = 28.dp
 ) {
     val colors = LocalMonoColors.current
+    val style = LocalMonoStyle.current
+    val shape = RoundedCornerShape(style.buttonRadius)
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(colors.elevatedSurface)
-            .border(1.dp, colors.borderStrong, RoundedCornerShape(6.dp)),
+            .border(1.dp, colors.borderStrong, shape),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -149,15 +151,17 @@ fun MonoToolbarToggle(
     testTag: String? = null
 ) {
     val colors = LocalMonoColors.current
+    val style = LocalMonoStyle.current
     val bg = if (selected) colors.accentSubtle else Color.Transparent
     val fg = if (selected) colors.accent else colors.primaryText
     val borderColor = if (selected) colors.accent.copy(alpha = 0.45f) else Color.Transparent
+    val shape = RoundedCornerShape(style.buttonRadius)
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(6.dp))
+            .border(1.dp, borderColor, shape)
             .clickable(onClick = onClick)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -183,19 +187,20 @@ fun MonoEmptyState(
     actionTestTag: String = "empty_state_action"
 ) {
     val colors = LocalMonoColors.current
+    val style = LocalMonoStyle.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(32.dp),
+            .padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
                 .size(56.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(style.cardRadius))
                 .background(colors.elevatedSurface)
-                .border(1.dp, colors.border, RoundedCornerShape(10.dp)),
+                .border(1.dp, colors.border, RoundedCornerShape(style.cardRadius)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -226,7 +231,7 @@ fun MonoEmptyState(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag(actionTestTag),
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(style.buttonRadius),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.accent,
                     contentColor = colors.onAccent

@@ -3,11 +3,33 @@ package com.example.monooffice.core.designsystem
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     DARK("Mono Dark"),
     LIGHT("Mono Light")
+}
+
+enum class ThemeSurfaceStyle(val label: String) {
+    CLASSIC("Classic Mono"),
+    OLED_BLACK("OLED Black"),
+    WARM_PAPER("Warm Paper"),
+    HIGH_CONTRAST("High Contrast")
+}
+
+enum class CornerStyle(val label: String, val cardRadiusDp: Float, val buttonRadiusDp: Float) {
+    SHARP("Sharp", 2f, 2f),
+    BALANCED("Balanced", 8f, 6f),
+    SOFT("Soft", 14f, 10f)
+}
+
+enum class UiDensity(val label: String, val paddingMultiplier: Float) {
+    COMPACT("Compact", 0.8f),
+    STANDARD("Standard", 1.0f),
+    COMFORTABLE("Touch+", 1.2f)
 }
 
 enum class AccentOption(
@@ -18,7 +40,7 @@ enum class AccentOption(
     val subtleLight: Color
 ) {
     SLATE(
-        label = "Graphite Slate",
+        label = "Graphite",
         primaryDark = Color(0xFF94A3B8),
         primaryLight = Color(0xFF475569),
         subtleDark = Color(0xFF252A32),
@@ -58,6 +80,20 @@ enum class AccentOption(
         primaryLight = Color(0xFF5D42D6),
         subtleDark = Color(0xFF242038),
         subtleLight = Color(0xFFEDE9FE)
+    ),
+    TEAL(
+        label = "Teal",
+        primaryDark = Color(0xFF38BDF8),
+        primaryLight = Color(0xFF0284C7),
+        subtleDark = Color(0xFF172834),
+        subtleLight = Color(0xFFE0F2FE)
+    ),
+    CUSTOM(
+        label = "Custom",
+        primaryDark = Color(0xFF6B8AFF),
+        primaryLight = Color(0xFF2D55E5),
+        subtleDark = Color(0xFF1E263D),
+        subtleLight = Color(0xFFE6ECFF)
     )
 }
 
@@ -89,22 +125,48 @@ data class MonoColors(
     val success: Color
 )
 
-fun buildMonoColors(dark: Boolean, accentOption: AccentOption): MonoColors {
+@Immutable
+data class MonoStyleSpec(
+    val cardRadius: Dp = 8.dp,
+    val buttonRadius: Dp = 6.dp,
+    val densityMultiplier: Float = 1.0f
+)
+
+fun parseCustomAccentOrNull(hex: String?): Color? {
+    if (hex.isNullOrBlank()) return null
+    val normalized = if (hex.startsWith("#")) hex else "#$hex"
+    return runCatching { Color(android.graphics.Color.parseColor(normalized)) }.getOrNull()
+}
+
+fun buildMonoColors(
+    dark: Boolean,
+    accentOption: AccentOption,
+    surfaceStyle: ThemeSurfaceStyle = ThemeSurfaceStyle.CLASSIC,
+    customAccentHex: String? = null
+): MonoColors {
+    val customColor = if (accentOption == AccentOption.CUSTOM) parseCustomAccentOrNull(customAccentHex) else null
+    val resolvedAccent = customColor ?: if (dark) accentOption.primaryDark else accentOption.primaryLight
+    val resolvedSubtle = customColor?.copy(alpha = 0.18f)
+        ?: if (dark) accentOption.subtleDark else accentOption.subtleLight
+    val onAccent = if (resolvedAccent.luminance() > 0.45f) Color(0xFF101010) else Color(0xFFFFFFFF)
+
     return if (dark) {
+        val isOled = surfaceStyle == ThemeSurfaceStyle.OLED_BLACK
+        val isHc = surfaceStyle == ThemeSurfaceStyle.HIGH_CONTRAST
         MonoColors(
             isDark = true,
-            background = Color(0xFF101010),
-            secondaryBackground = Color(0xFF161616),
-            surface = Color(0xFF1A1A1A),
-            elevatedSurface = Color(0xFF242424),
-            border = Color(0xFF383838),
-            borderStrong = Color(0xFF525252),
+            background = if (isOled || isHc) Color(0xFF000000) else Color(0xFF101010),
+            secondaryBackground = if (isOled) Color(0xFF0A0A0A) else Color(0xFF161616),
+            surface = if (isOled) Color(0xFF121212) else Color(0xFF1A1A1A),
+            elevatedSurface = if (isOled) Color(0xFF1C1C1C) else Color(0xFF242424),
+            border = if (isHc) Color(0xFF707070) else Color(0xFF383838),
+            borderStrong = if (isHc) Color(0xFFA0A0A0) else Color(0xFF525252),
             primaryText = Color(0xFFF5F5F5),
-            secondaryText = Color(0xFFA0A0A0),
+            secondaryText = if (isHc) Color(0xFFD0D0D0) else Color(0xFFA0A0A0),
             disabledText = Color(0xFF666666),
-            accent = accentOption.primaryDark,
-            accentSubtle = accentOption.subtleDark,
-            onAccent = Color(0xFF101010),
+            accent = resolvedAccent,
+            accentSubtle = resolvedSubtle,
+            onAccent = onAccent,
             writerAccent = Color(0xFF6B8AFF),
             sheetsAccent = Color(0xFF45B884),
             slidesAccent = Color(0xFFE39B4B),
@@ -118,20 +180,30 @@ fun buildMonoColors(dark: Boolean, accentOption: AccentOption): MonoColors {
             success = Color(0xFF45B884)
         )
     } else {
+        val isWarm = surfaceStyle == ThemeSurfaceStyle.WARM_PAPER
+        val isHc = surfaceStyle == ThemeSurfaceStyle.HIGH_CONTRAST
         MonoColors(
             isDark = false,
-            background = Color(0xFFF7F7F7),
-            secondaryBackground = Color(0xFFEEEEEE),
-            surface = Color(0xFFFFFFFF),
-            elevatedSurface = Color(0xFFFFFFFF),
-            border = Color(0xFFDDDDDD),
-            borderStrong = Color(0xFFBDBDBD),
+            background = when {
+                isWarm -> Color(0xFFF4EFE6)
+                isHc -> Color(0xFFFFFFFF)
+                else -> Color(0xFFF7F7F7)
+            },
+            secondaryBackground = when {
+                isWarm -> Color(0xFFEAE3D5)
+                isHc -> Color(0xFFF0F0F0)
+                else -> Color(0xFFEEEEEE)
+            },
+            surface = if (isWarm) Color(0xFFFAF7F2) else Color(0xFFFFFFFF),
+            elevatedSurface = if (isWarm) Color(0xFFFFFFFF) else Color(0xFFFFFFFF),
+            border = if (isHc) Color(0xFF555555) else Color(0xFFDDDDDD),
+            borderStrong = if (isHc) Color(0xFF171717) else Color(0xFFBDBDBD),
             primaryText = Color(0xFF171717),
-            secondaryText = Color(0xFF666666),
+            secondaryText = if (isHc) Color(0xFF333333) else Color(0xFF666666),
             disabledText = Color(0xFFAAAAAA),
-            accent = accentOption.primaryLight,
-            accentSubtle = accentOption.subtleLight,
-            onAccent = Color(0xFFFFFFFF),
+            accent = resolvedAccent,
+            accentSubtle = resolvedSubtle,
+            onAccent = onAccent,
             writerAccent = Color(0xFF2D55E5),
             sheetsAccent = Color(0xFF1E8458),
             slidesAccent = Color(0xFFB36816),
@@ -150,5 +222,7 @@ fun buildMonoColors(dark: Boolean, accentOption: AccentOption): MonoColors {
 val LocalMonoColors = staticCompositionLocalOf {
     buildMonoColors(dark = true, accentOption = AccentOption.BLUE)
 }
+
+val LocalMonoStyle = staticCompositionLocalOf { MonoStyleSpec() }
 
 val LocalReducedMotion = staticCompositionLocalOf { false }

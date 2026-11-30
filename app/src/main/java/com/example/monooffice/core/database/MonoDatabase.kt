@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "documents")
@@ -75,6 +77,58 @@ data class BackupRecordEntity(
     val documentCount: Int,
     val totalBytes: Long,
     val destinationLabel: String
+)
+
+@Entity(tableName = "mail_messages")
+data class MailMessageEntity(
+    @PrimaryKey val id: String,
+    val folder: String, // INBOX, DRAFTS, OUTBOX, SENT, ARCHIVE, TRASH
+    val fromAddress: String,
+    val toAddress: String,
+    val ccAddress: String = "",
+    val bccAddress: String = "",
+    val subject: String,
+    val body: String,
+    val timestamp: Long,
+    val isRead: Boolean = true,
+    val isStarred: Boolean = false
+)
+
+@Entity(tableName = "calendar_events")
+data class CalendarEventEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val description: String = "",
+    val location: String = "",
+    val dateIso: String, // YYYY-MM-DD
+    val startTime: String = "09:00",
+    val endTime: String = "10:00",
+    val calendarName: String = "Personal",
+    val colorHex: String = "#6B8AFF",
+    val recurrence: String = "NONE", // NONE, DAILY, WEEKLY, MONTHLY
+    val reminderMinutes: Int = 15
+)
+
+@Entity(tableName = "contacts")
+data class ContactEntity(
+    @PrimaryKey val id: String,
+    val fullName: String,
+    val phone: String = "",
+    val email: String = "",
+    val organization: String = "",
+    val address: String = "",
+    val groupName: String = "General",
+    val notes: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "suite_workspaces")
+data class SuiteWorkspaceEntity(
+    @PrimaryKey val id: String,
+    val appType: String, // PLANNER, PROJECT, FORMS, DRAW, WHITEBOARD, PUBLISHER, AUTOMATE, LOOP
+    val title: String,
+    val updatedAt: Long,
+    val payloadJson: String
 )
 
 @Dao
@@ -164,15 +218,67 @@ interface BackupDao {
     suspend fun insert(record: BackupRecordEntity)
 }
 
+@Dao
+interface MailDao {
+    @Query("SELECT * FROM mail_messages ORDER BY timestamp DESC")
+    fun observeAllMail(): Flow<List<MailMessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(msg: MailMessageEntity)
+
+    @Query("DELETE FROM mail_messages WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface CalendarDao {
+    @Query("SELECT * FROM calendar_events ORDER BY dateIso ASC, startTime ASC")
+    fun observeEvents(): Flow<List<CalendarEventEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(event: CalendarEventEntity)
+
+    @Query("DELETE FROM calendar_events WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface ContactDao {
+    @Query("SELECT * FROM contacts ORDER BY fullName ASC")
+    fun observeContacts(): Flow<List<ContactEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(contact: ContactEntity)
+
+    @Query("DELETE FROM contacts WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface SuiteWorkspaceDao {
+    @Query("SELECT * FROM suite_workspaces WHERE appType = :appType ORDER BY updatedAt DESC")
+    fun observeByType(appType: String): Flow<List<SuiteWorkspaceEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(workspace: SuiteWorkspaceEntity)
+
+    @Query("DELETE FROM suite_workspaces WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
 @Database(
     entities = [
         DocumentEntity::class,
         FolderEntity::class,
         VersionEntity::class,
         TaskEntity::class,
-        BackupRecordEntity::class
+        BackupRecordEntity::class,
+        MailMessageEntity::class,
+        CalendarEventEntity::class,
+        ContactEntity::class,
+        SuiteWorkspaceEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class MonoDatabase : RoomDatabase() {
@@ -181,10 +287,79 @@ abstract class MonoDatabase : RoomDatabase() {
     abstract fun versionDao(): VersionDao
     abstract fun taskDao(): TaskDao
     abstract fun backupDao(): BackupDao
+    abstract fun mailDao(): MailDao
+    abstract fun calendarDao(): CalendarDao
+    abstract fun contactDao(): ContactDao
+    abstract fun suiteWorkspaceDao(): SuiteWorkspaceDao
 
     companion object {
         @Volatile
         private var INSTANCE: MonoDatabase? = null
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS mail_messages (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        folder TEXT NOT NULL,
+                        fromAddress TEXT NOT NULL,
+                        toAddress TEXT NOT NULL,
+                        ccAddress TEXT NOT NULL,
+                        bccAddress TEXT NOT NULL,
+                        subject TEXT NOT NULL,
+                        body TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        isRead INTEGER NOT NULL,
+                        isStarred INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS calendar_events (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        location TEXT NOT NULL,
+                        dateIso TEXT NOT NULL,
+                        startTime TEXT NOT NULL,
+                        endTime TEXT NOT NULL,
+                        calendarName TEXT NOT NULL,
+                        colorHex TEXT NOT NULL,
+                        recurrence TEXT NOT NULL,
+                        reminderMinutes INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS contacts (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        fullName TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        email TEXT NOT NULL,
+                        organization TEXT NOT NULL,
+                        address TEXT NOT NULL,
+                        groupName TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS suite_workspaces (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        appType TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        payloadJson TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): MonoDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -192,7 +367,10 @@ abstract class MonoDatabase : RoomDatabase() {
                     context.applicationContext,
                     MonoDatabase::class.java,
                     "mono_office.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

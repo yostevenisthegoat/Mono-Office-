@@ -8,7 +8,10 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.monooffice.core.designsystem.AccentOption
+import com.example.monooffice.core.designsystem.CornerStyle
 import com.example.monooffice.core.designsystem.ThemeMode
+import com.example.monooffice.core.designsystem.ThemeSurfaceStyle
+import com.example.monooffice.core.designsystem.UiDensity
 import com.example.monooffice.engines.monodoc.PageSizePreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -18,6 +21,10 @@ private val Context.monoDataStore by preferencesDataStore(name = "mono_office_pr
 data class MonoUserPreferences(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val accentOption: AccentOption = AccentOption.BLUE,
+    val surfaceStyle: ThemeSurfaceStyle = ThemeSurfaceStyle.CLASSIC,
+    val cornerStyle: CornerStyle = CornerStyle.BALANCED,
+    val uiDensity: UiDensity = UiDensity.STANDARD,
+    val customAccentHex: String = "#6B8AFF",
     val fontScale: Float = 1.0f,
     val reducedMotion: Boolean = false,
     val autosaveEnabled: Boolean = true,
@@ -31,6 +38,10 @@ class MonoPreferencesManager(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ACCENT = stringPreferencesKey("accent_option")
+        val SURFACE_STYLE = stringPreferencesKey("surface_style")
+        val CORNER_STYLE = stringPreferencesKey("corner_style")
+        val UI_DENSITY = stringPreferencesKey("ui_density")
+        val CUSTOM_ACCENT_HEX = stringPreferencesKey("custom_accent_hex")
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val AUTOSAVE_ENABLED = booleanPreferencesKey("autosave_enabled")
@@ -47,6 +58,16 @@ class MonoPreferencesManager(private val context: Context) {
             accentOption = runCatching {
                 AccentOption.valueOf(prefs[Keys.ACCENT] ?: AccentOption.BLUE.name)
             }.getOrDefault(AccentOption.BLUE),
+            surfaceStyle = runCatching {
+                ThemeSurfaceStyle.valueOf(prefs[Keys.SURFACE_STYLE] ?: ThemeSurfaceStyle.CLASSIC.name)
+            }.getOrDefault(ThemeSurfaceStyle.CLASSIC),
+            cornerStyle = runCatching {
+                CornerStyle.valueOf(prefs[Keys.CORNER_STYLE] ?: CornerStyle.BALANCED.name)
+            }.getOrDefault(CornerStyle.BALANCED),
+            uiDensity = runCatching {
+                UiDensity.valueOf(prefs[Keys.UI_DENSITY] ?: UiDensity.STANDARD.name)
+            }.getOrDefault(UiDensity.STANDARD),
+            customAccentHex = prefs[Keys.CUSTOM_ACCENT_HEX] ?: "#6B8AFF",
             fontScale = (prefs[Keys.FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.3f),
             reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
             autosaveEnabled = prefs[Keys.AUTOSAVE_ENABLED] ?: true,
@@ -64,6 +85,25 @@ class MonoPreferencesManager(private val context: Context) {
 
     suspend fun setAccentOption(accent: AccentOption) {
         context.monoDataStore.edit { it[Keys.ACCENT] = accent.name }
+    }
+
+    suspend fun setSurfaceStyle(style: ThemeSurfaceStyle) {
+        context.monoDataStore.edit { it[Keys.SURFACE_STYLE] = style.name }
+    }
+
+    suspend fun setCornerStyle(style: CornerStyle) {
+        context.monoDataStore.edit { it[Keys.CORNER_STYLE] = style.name }
+    }
+
+    suspend fun setUiDensity(density: UiDensity) {
+        context.monoDataStore.edit { it[Keys.UI_DENSITY] = density.name }
+    }
+
+    suspend fun setCustomAccentHex(hex: String) {
+        context.monoDataStore.edit {
+            it[Keys.CUSTOM_ACCENT_HEX] = hex
+            it[Keys.ACCENT] = AccentOption.CUSTOM.name
+        }
     }
 
     suspend fun setFontScale(scale: Float) {

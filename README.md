@@ -18,30 +18,26 @@ Unlike cloud-locked office suites, MonoOffice keeps every document, spreadsheet,
 ### Key Benefits
 - **100% Local & Private:** All document editing, formula calculation, PDF rendering, and backups happen directly on your Android device.
 - **No Lock-In:** Import and export standard open formats locally via Android Storage Access Framework (ODT, DOCX text extraction, CSV, TSV, Markdown, TXT, PDF).
-- **Unified Minimalist Design:** Built with Mono Dark (`#101010`), Mono Light (`#F7F7F7`), System Theme, and customizable accent tokens for phones, foldables, and tablets.
+- **Custom Mono Design System:** Customize Theme Mode (System / Dark / Light), Surface Style (Classic Mono, OLED Black, Warm Paper, High Contrast), Corner Geometry (Sharp, Balanced, Soft), UI Density, and Accent Presets + Custom `#RRGGBB` Hex Picker.
 
 ---
 
-## ✨ Core Features
+## ✨ Core Features (20 Local Suite Apps)
 
-- **📝 Mono Writer (`.modoc`)**
-  - Rich text span formatting (Bold, Italic, Underline, Strikethrough, Font Family, Size, Color, Highlight).
-  - Headings, Quotes, Code blocks, Alignment, Line Spacing, Bulleted & Numbered lists, Indentation, and editable Tables.
-  - Page Size (`A4`, `Letter`, `Legal`), Portrait/Landscape, Margins, Headers/Footers, Page Numbers, Review Comments, Read-Only mode, Regex Find & Replace, Undo/Redo, Autosave, Crash Recovery, and Version History.
-  - Local ODT/DOCX/MD/TXT import and PDF/ODT/MD/TXT export.
-- **📊 Mono Sheets (`.mosheet`)**
-  - Virtualized sparse-grid spreadsheet renderer with multi-sheet tabs, frozen header rows, and column sorting.
-  - Original recursive-descent formula engine supporting 35+ functions (`SUM`, `AVERAGE`, `MIN`, `MAX`, `MEDIAN`, `COUNT`, `COUNTA`, `COUNTIF`, `IF`, `IFERROR`, `AND`, `OR`, `NOT`, `XOR`, `ROUND`, `SQRT`, `POWER`, `VLOOKUP`, `PMT`, text/date functions), cross-sheet references, and circular-reference detection (`#CIRC!`).
-  - Built-in Column, Line, and Pie charts plus CSV/TSV import & export.
-- **🎞️ Mono Slides (`.moslide`)**
-  - Multi-slide deck editor with themes, layout presets, text boxes, shapes, speaker notes, and full-screen Presenter Mode with slide timer and transitions.
-- **📓 Mono Notebook (`.monote`)**
-  - Sections, pages, checklists, page backgrounds (Blank, Ruled, Grid, Dot Grid), and freehand touch/stylus ink canvas.
-- **📄 Mono PDF**
-  - Local `PdfRenderer` viewer with SAF file opening, zoom, page rotation, page navigation, and freehand highlight ink overlay.
-- **✅ Mono Tasks & 🧮 Mono Math**
-  - Local SQLite task manager with priorities, categories, and progress tracking.
-  - Scientific expression evaluator, unit converter, and `y = f(x)` canvas function plotter.
+- **📝 Mono Writer (`.modoc`) & 📰 Mono Publisher & 🧩 Mono Loop**
+  - Word processor with rich text spans, tables, headings, lists, page layout (`A4`/`Letter`/`Legal`), regex Find & Replace, Undo/Redo, Version History, ODT/DOCX import, and PDF/ODT/MD/TXT export.
+  - Print layout studio (Newsletter, Flyer, Brochure, Card templates) with vector PDF export, plus modular block workspace pages in Mono Loop.
+- **📊 Mono Sheets (`.mosheet`) & 🗄️ Mono Database**
+  - Virtualized spreadsheet with 35+ formula functions, cross-sheet references, circular-reference detection (`#CIRC!`), Column/Line/Pie charts, and CSV/TSV I/O.
+  - Isolated local SQLite workbench (`Mono Database`) with visual table builder, row editor, SQL runner, and CSV export.
+- **🎞️ Mono Slides (`.moslide`) & 🎨 Mono Draw & 🖍️ Mono Whiteboard**
+  - Multi-slide presentation editor with Presenter Mode, vector Flowchart/Org/Mind-Map/UML diagrammer (SVG & PNG export), and freehand sticky-note Whiteboard.
+- **📓 Mono Notebook (`.monote`) & 📄 Mono PDF**
+  - Multi-section notebook with checklists, grid/ruled pages, stylus ink, plus a local `PdfRenderer` viewer with zoom and highlight annotations.
+- **📬 Mono Mail, 📅 Mono Calendar & 📇 Mono Contacts**
+  - Offline local mailbox/outbox (`.eml` import/export), interactive Month/Agenda calendar (`.ics` import/export), and searchable group address book (`.vcf` vCard 3.0 import/export).
+- **✅ Mono Tasks, 📋 Mono Planner, 📈 Mono Project, 📝 Mono Forms, ⚙️ Mono Automate & 🧮 Mono Math**
+  - SQLite task lists, Kanban boards, Canvas Gantt scheduling with milestones & dependencies, offline survey builder + CSV export, local workflow automation, and scientific calculator/plotter.
 - **📁 Mono Files & Local Backup/Restore**
   - Folder organization, file-type filtering, search, sorting, Trash recovery, and verified `.mobackup.zip` backup/restore via Storage Access Framework.
 

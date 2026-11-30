@@ -84,6 +84,18 @@ import com.example.monooffice.features.sheets.SheetsScreen
 import com.example.monooffice.features.sheets.SheetsViewModel
 import com.example.monooffice.features.slides.SlidesScreen
 import com.example.monooffice.features.slides.SlidesViewModel
+import com.example.monooffice.features.suite.AutomateScreen
+import com.example.monooffice.features.suite.CalendarScreen
+import com.example.monooffice.features.suite.ContactsScreen
+import com.example.monooffice.features.suite.DatabaseScreen
+import com.example.monooffice.features.suite.DrawScreen
+import com.example.monooffice.features.suite.FormsScreen
+import com.example.monooffice.features.suite.LoopScreen
+import com.example.monooffice.features.suite.MailScreen
+import com.example.monooffice.features.suite.PlannerScreen
+import com.example.monooffice.features.suite.ProjectScreen
+import com.example.monooffice.features.suite.PublisherScreen
+import com.example.monooffice.features.suite.WhiteboardScreen
 import com.example.monooffice.features.tasks.TasksScreen
 import com.example.monooffice.features.writer.WriterScreen
 import com.example.monooffice.features.writer.WriterViewModel
@@ -109,6 +121,10 @@ fun MonoOfficeApp(container: MonoAppContainer) {
     MonoOfficeTheme(
         themeMode = prefs.themeMode,
         accentOption = prefs.accentOption,
+        surfaceStyle = prefs.surfaceStyle,
+        cornerStyle = prefs.cornerStyle,
+        uiDensity = prefs.uiDensity,
+        customAccentHex = prefs.customAccentHex,
         fontScale = prefs.fontScale,
         reducedMotion = prefs.reducedMotion
     ) {
@@ -156,6 +172,18 @@ fun MonoOfficeApp(container: MonoAppContainer) {
                 }
                 "tasks" -> navController.navigate("tasks")
                 "math" -> navController.navigate("math")
+                "mail" -> navController.navigate("mail")
+                "calendar" -> navController.navigate("calendar")
+                "contacts" -> navController.navigate("contacts")
+                "planner" -> navController.navigate("planner")
+                "project" -> navController.navigate("project")
+                "forms" -> navController.navigate("forms")
+                "draw" -> navController.navigate("draw")
+                "whiteboard" -> navController.navigate("whiteboard")
+                "publisher" -> navController.navigate("publisher")
+                "database" -> navController.navigate("database")
+                "automate" -> navController.navigate("automate")
+                "loop" -> navController.navigate("loop")
                 "files" -> Unit
             }
         }
@@ -200,7 +228,7 @@ fun MonoOfficeApp(container: MonoAppContainer) {
                                             MonoLogoMark()
                                             Column {
                                                 Text("MonoOffice", style = MaterialTheme.typography.titleMedium, color = colors.primaryText)
-                                                Text("v0.1.0 • Local", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                                                Text("v1.0.0 • Local", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
                                             }
                                         }
                                         HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 6.dp))
@@ -428,6 +456,118 @@ fun MonoOfficeApp(container: MonoAppContainer) {
             composable("math") {
                 Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     MathScreen(
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("mail") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    MailScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("calendar") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    CalendarScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("contacts") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    ContactsScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("planner") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    PlannerScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("project") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    ProjectScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("forms") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    FormsScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("draw") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    DrawScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("whiteboard") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    WhiteboardScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("publisher") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    PublisherScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("database") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    DatabaseScreen(
+                        suiteRepository = container.suiteRepository,
+                        onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            composable("automate") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    AutomateScreen(
+                        suiteRepository = container.suiteRepository,
+                        monoRepository = container.repository,
+                        onNavigateBack = {
+                            dashboardVm.refreshStorageOverview()
+                            navController.popBackStack()
+                        }
+                    )
+                }
+            }
+
+            composable("loop") {
+                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    LoopScreen(
+                        suiteRepository = container.suiteRepository,
                         onNavigateBack = { navController.popBackStack() }
                     )
                 }
