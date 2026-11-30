@@ -8,8 +8,10 @@ enum class NumberFormatType(val label: String) {
     INTEGER("Integer"),
     DECIMAL_2("0.00"),
     CURRENCY("Currency ($)"),
+    CURRENCY_EUR("Euro (€)"),
     PERCENT("Percent (%)"),
-    DATE("Date")
+    DATE("Date"),
+    SCIENTIFIC("Scientific")
 }
 
 enum class CellAlignment {
@@ -17,6 +19,13 @@ enum class CellAlignment {
     LEFT,
     CENTER,
     RIGHT
+}
+
+enum class BorderStyle(val label: String) {
+    NONE("None"),
+    THIN("Thin"),
+    MEDIUM("Thick"),
+    DOUBLE("Double")
 }
 
 enum class ConditionalCondition(val label: String) {
@@ -51,6 +60,45 @@ data class SparklineConfig(
     val endCol: Int
 )
 
+@JsonClass(generateAdapter = true)
+data class MergedRange(
+    val startRow: Int,
+    val startCol: Int,
+    val endRow: Int,
+    val endCol: Int
+)
+
+@JsonClass(generateAdapter = true)
+data class RowOutlineGroup(
+    val id: String = UUID.randomUUID().toString(),
+    val startRow: Int,
+    val endRow: Int,
+    val collapsed: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class SheetChangeRecord(
+    val id: String = UUID.randomUUID().toString(),
+    val cellRef: String,
+    val oldValue: String,
+    val newValue: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
+data class SheetScenario(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val cellOverrides: Map<String, String> = emptyMap()
+)
+
+@JsonClass(generateAdapter = true)
+data class SheetMacro(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val actions: List<String> = emptyList()
+)
+
 enum class PivotAggregation(val label: String) {
     SUM("Sum"),
     COUNT("Count"),
@@ -63,10 +111,19 @@ enum class PivotAggregation(val label: String) {
 data class CellStyle(
     val bold: Boolean = false,
     val italic: Boolean = false,
+    val underline: Boolean = false,
+    val strikethrough: Boolean = false,
+    val fontName: String = "Default",
+    val fontSizeSp: Float = 12.5f,
     val alignment: CellAlignment = CellAlignment.AUTO,
     val numberFormat: NumberFormatType = NumberFormatType.GENERAL,
+    val decimalPlaces: Int? = null,
+    val wrapText: Boolean = false,
+    val rotationDeg: Int = 0,
+    val borderStyle: BorderStyle = BorderStyle.NONE,
     val backgroundHex: String? = null,
-    val textColorHex: String? = null
+    val textColorHex: String? = null,
+    val stylePresetName: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -93,7 +150,16 @@ data class MonoWorksheet(
     val conditionalRules: List<ConditionalFormatRule> = emptyList(),
     val validations: List<DataValidationRule> = emptyList(),
     val activeFilters: Map<Int, String> = emptyMap(),
-    val sparklines: List<SparklineConfig> = emptyList()
+    val sparklines: List<SparklineConfig> = emptyList(),
+    val columnWidthsDp: Map<Int, Float> = emptyMap(),
+    val rowHeightsDp: Map<Int, Float> = emptyMap(),
+    val hiddenRows: List<Int> = emptyList(),
+    val hiddenCols: List<Int> = emptyList(),
+    val mergedRanges: List<MergedRange> = emptyList(),
+    val outlineGroups: List<RowOutlineGroup> = emptyList(),
+    val protectedLockHash: String? = null,
+    val trackChangesEnabled: Boolean = false,
+    val changeHistory: List<SheetChangeRecord> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)
@@ -101,11 +167,19 @@ data class MonoWorkbook(
     val id: String,
     val title: String,
     val activeSheetIndex: Int = 0,
-    val sheets: List<MonoWorksheet> = listOf(MonoWorksheet())
+    val sheets: List<MonoWorksheet> = listOf(MonoWorksheet()),
+    val namedRanges: Map<String, String> = emptyMap(),
+    val customFunctions: Map<String, String> = emptyMap(),
+    val scenarios: List<SheetScenario> = emptyList(),
+    val macros: List<SheetMacro> = emptyList(),
+    val passwordHash: String? = null
 )
 
 enum class SheetChartType(val label: String) {
     COLUMN("Column"),
     LINE("Line"),
-    PIE("Pie")
+    AREA("Area"),
+    PIE("Pie"),
+    SCATTER("Scatter"),
+    COMBO("Combo")
 }

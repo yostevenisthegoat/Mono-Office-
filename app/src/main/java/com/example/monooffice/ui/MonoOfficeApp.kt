@@ -1,12 +1,12 @@
 package com.example.monooffice.ui
 
-import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
@@ -45,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,12 +59,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.monooffice.core.MonoAppContainer
@@ -71,35 +76,19 @@ import com.example.monooffice.core.designsystem.MonoLogoMark
 import com.example.monooffice.core.designsystem.MonoOfficeTheme
 import com.example.monooffice.core.model.DocumentMetadata
 import com.example.monooffice.core.model.MonoDocumentType
-import com.example.monooffice.features.clipchamp.MonoClipchampScreen
+import com.example.monooffice.features.data.MonoDataScreen
 import com.example.monooffice.features.files.FilesScreen
 import com.example.monooffice.features.home.DashboardFilter
 import com.example.monooffice.features.home.DashboardScreen
 import com.example.monooffice.features.home.DashboardViewModel
 import com.example.monooffice.features.launcher.AppLauncherScreen
-import com.example.monooffice.features.lens.MonoLensScreen
-import com.example.monooffice.features.lists.MonoListsScreen
-import com.example.monooffice.features.math.MathScreen
 import com.example.monooffice.features.notebook.NotebookScreen
-import com.example.monooffice.features.pdf.PdfViewerScreen
+import com.example.monooffice.features.publish.MonoPublishScreen
 import com.example.monooffice.features.settings.SettingsScreen
 import com.example.monooffice.features.sheets.SheetsScreen
 import com.example.monooffice.features.sheets.SheetsViewModel
 import com.example.monooffice.features.slides.SlidesScreen
 import com.example.monooffice.features.slides.SlidesViewModel
-import com.example.monooffice.features.suite.AutomateScreen
-import com.example.monooffice.features.suite.CalendarScreen
-import com.example.monooffice.features.suite.ContactsScreen
-import com.example.monooffice.features.suite.DatabaseScreen
-import com.example.monooffice.features.suite.DrawScreen
-import com.example.monooffice.features.suite.FormsScreen
-import com.example.monooffice.features.suite.LoopScreen
-import com.example.monooffice.features.suite.MailScreen
-import com.example.monooffice.features.suite.PlannerScreen
-import com.example.monooffice.features.suite.ProjectScreen
-import com.example.monooffice.features.suite.PublisherScreen
-import com.example.monooffice.features.suite.WhiteboardScreen
-import com.example.monooffice.features.tasks.TasksScreen
 import com.example.monooffice.features.writer.WriterScreen
 import com.example.monooffice.features.writer.WriterViewModel
 
@@ -109,9 +98,15 @@ private enum class ShellSection(val label: String, val icon: ImageVector) {
     STARRED("Starred", Icons.Outlined.StarOutline),
     FILES("My Files", Icons.Outlined.FolderOpen),
     TRASH("Trash", Icons.Outlined.Delete),
-    APPS("Apps", Icons.Outlined.Apps),
+    APPS("6 Apps", Icons.Outlined.Apps),
     SETTINGS("Settings", Icons.Outlined.Settings)
 }
+
+data class OpenWorkspaceTab(
+    val route: String,
+    val title: String,
+    val badge: String
+)
 
 @Composable
 fun MonoOfficeApp(container: MonoAppContainer) {
@@ -133,14 +128,28 @@ fun MonoOfficeApp(container: MonoAppContainer) {
     ) {
         val navController = rememberNavController()
         val context = LocalContext.current
-        var pendingPdfUri by remember { mutableStateOf<Uri?>(null) }
+        val openTabs = remember { mutableStateListOf<OpenWorkspaceTab>() }
+        val backStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = backStackEntry?.destination?.route ?: "shell"
+
+        val registerAndNavigate: (String, String, String) -> Unit = { route, title, badge ->
+            if (openTabs.none { it.route == route }) {
+                openTabs.add(OpenWorkspaceTab(route = route, title = title, badge = badge))
+            } else {
+                val idx = openTabs.indexOfFirst { it.route == route }
+                if (idx >= 0) openTabs[idx] = openTabs[idx].copy(title = title)
+            }
+            navController.navigate(route) {
+                launchSingleTop = true
+            }
+        }
 
         val openDocument: (DocumentMetadata) -> Unit = { doc ->
             when (doc.type) {
-                MonoDocumentType.WRITER -> navController.navigate("writer/${doc.id}")
-                MonoDocumentType.SHEETS -> navController.navigate("sheets/${doc.id}")
-                MonoDocumentType.SLIDES -> navController.navigate("slides/${doc.id}")
-                MonoDocumentType.NOTEBOOK -> navController.navigate("notebook/${doc.id}")
+                MonoDocumentType.WRITER -> registerAndNavigate("writer/${doc.id}", doc.title, "DOC")
+                MonoDocumentType.SHEETS -> registerAndNavigate("sheets/${doc.id}", doc.title, "SHEET")
+                MonoDocumentType.SLIDES -> registerAndNavigate("slides/${doc.id}", doc.title, "SLIDE")
+                MonoDocumentType.NOTEBOOK -> registerAndNavigate("notebook/${doc.id}", doc.title, "NOTE")
             }
         }
 
@@ -154,454 +163,400 @@ fun MonoOfficeApp(container: MonoAppContainer) {
             }
         }
 
-        val pdfLauncher = rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenDocument()
-        ) { uri ->
-            if (uri != null) {
-                pendingPdfUri = uri
-                navController.navigate("pdf")
-            }
-        }
-
         val launchAppById: (String) -> Unit = { appId ->
             when (appId) {
                 "writer" -> dashboardVm.createNewDocument(MonoDocumentType.WRITER, "Untitled Document", openDocument)
                 "sheets" -> dashboardVm.createNewDocument(MonoDocumentType.SHEETS, "Untitled Sheet", openDocument)
                 "slides" -> dashboardVm.createNewDocument(MonoDocumentType.SLIDES, "Untitled Deck", openDocument)
                 "notebook" -> dashboardVm.createNewDocument(MonoDocumentType.NOTEBOOK, "Untitled Notebook", openDocument)
-                "pdf" -> {
-                    pendingPdfUri = null
-                    navController.navigate("pdf")
-                }
-                "tasks" -> navController.navigate("tasks")
-                "math" -> navController.navigate("math")
-                "mail" -> navController.navigate("mail")
-                "calendar" -> navController.navigate("calendar")
-                "contacts" -> navController.navigate("contacts")
-                "planner" -> navController.navigate("planner")
-                "project" -> navController.navigate("project")
-                "forms" -> navController.navigate("forms")
-                "draw" -> navController.navigate("draw")
-                "whiteboard" -> navController.navigate("whiteboard")
-                "publisher" -> navController.navigate("publisher")
-                "database" -> navController.navigate("database")
-                "automate" -> navController.navigate("automate")
-                "loop" -> navController.navigate("loop")
-                "lens" -> navController.navigate("lens")
-                "lists" -> navController.navigate("lists")
-                "clipchamp" -> navController.navigate("clipchamp")
-                "files" -> Unit
+                "publish" -> registerAndNavigate("publish", "MonoPublish", "PUB")
+                "data" -> registerAndNavigate("data", "MonoData", "DB")
             }
         }
 
-        NavHost(
-            navController = navController,
-            startDestination = "shell",
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(LocalMonoColors.current.background)
         ) {
-            composable("shell") {
-                var section by remember { mutableStateOf(ShellSection.HOME) }
-                val colors = LocalMonoColors.current
-
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val isTabletOrLandscape = maxWidth >= 700.dp
-
-                    if (isTabletOrLandscape) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .statusBarsPadding()
-                                .navigationBarsPadding()
-                        ) {
-                            // Persistent Desktop-Inspired Left Sidebar
-                            Surface(
-                                color = colors.secondaryBackground,
-                                border = BorderStroke(1.dp, colors.border),
-                                modifier = Modifier.width(220.dp).fillMaxHeight()
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxSize().padding(12.dp),
-                                    verticalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-                                        ) {
-                                            MonoLogoMark()
-                                            Column {
-                                                Text("MonoOffice", style = MaterialTheme.typography.titleMedium, color = colors.primaryText)
-                                                Text("v2.0.0 • Local", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
-                                            }
-                                        }
-                                        HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 6.dp))
-
-                                        ShellSection.entries.forEach { item ->
-                                            val selected = section == item
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .minimumInteractiveComponentSize()
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(if (selected) colors.accentSubtle else Color.Transparent)
-                                                    .clickable { section = item }
-                                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                                                    .testTag("sidebar_${item.name.lowercase()}"),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = item.icon,
-                                                    contentDescription = item.label,
-                                                    tint = if (selected) colors.accent else colors.secondaryText,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                                Text(
-                                                    text = item.label,
-                                                    style = MaterialTheme.typography.labelLarge.copy(
-                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                                    ),
-                                                    color = if (selected) colors.accent else colors.primaryText
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    // Bottom Storage Summary
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = colors.surface,
-                                        border = BorderStroke(1.dp, colors.border)
-                                    ) {
-                                        Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-                                            Text("LOCAL STORAGE", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(
-                                                text = Formatter.formatShortFileSize(context, dashboardState.storageOverview.totalBytes),
-                                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoCodeFont),
-                                                color = colors.primaryText
-                                            )
-                                            Text(
-                                                text = "${dashboardState.storageOverview.documentCount} local doc(s)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.secondaryText
-                                            )
-                                        }
-                                    }
+            if (openTabs.isNotEmpty() && currentRoute != "shell") {
+                OpenDocumentTabsStrip(
+                    tabs = openTabs,
+                    activeDocId = backStackEntry?.arguments?.getString("docId"),
+                    currentRoute = currentRoute,
+                    onSelectTab = { tab ->
+                        navController.navigate(tab.route) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onGoHome = {
+                        navController.popBackStack("shell", inclusive = false)
+                    },
+                    onCloseTab = { tab ->
+                        val wasCurrent = currentRoute.startsWith(tab.route.substringBefore('/')) &&
+                            (tab.route == currentRoute || backStackEntry?.arguments?.getString("docId") == tab.route.substringAfter('/'))
+                        openTabs.remove(tab)
+                        if (wasCurrent) {
+                            val next = openTabs.lastOrNull()
+                            if (next != null) {
+                                navController.navigate(next.route) {
+                                    popUpTo("shell") { inclusive = false }
                                 }
-                            }
-
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                ShellSectionContent(
-                                    section = section,
-                                    onSelectSection = { section = it },
-                                    dashboardVm = dashboardVm,
-                                    dashboardState = dashboardState,
-                                    isGridView = prefs.showGridView,
-                                    onOpenDocument = openDocument,
-                                    onOpenPdfPicker = { pdfLauncher.launch(arrayOf("application/pdf")) },
-                                    onImportFile = { importLauncher.launch(arrayOf("*/*")) },
-                                    onLaunchApp = { appId ->
-                                        if (appId == "files") section = ShellSection.FILES else launchAppById(appId)
-                                    }
-                                )
+                            } else {
+                                navController.popBackStack("shell", inclusive = false)
                             }
                         }
-                    } else {
-                        // Phone Compact Layout with Safe Area Bottom Bar
-                        Scaffold(
-                            containerColor = colors.background,
-                            contentWindowInsets = WindowInsets.safeDrawing,
-                            bottomBar = {
-                                val compactTabs = listOf(ShellSection.HOME, ShellSection.FILES, ShellSection.APPS, ShellSection.SETTINGS)
-                                val activeCompact = when (section) {
-                                    ShellSection.RECENT, ShellSection.STARRED, ShellSection.TRASH -> ShellSection.HOME
-                                    else -> section
-                                }
-                                NavigationBar(
-                                    containerColor = colors.secondaryBackground,
-                                    contentColor = colors.primaryText
+                    }
+                )
+            }
+
+            NavHost(
+                navController = navController,
+                startDestination = "shell",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                composable("shell") {
+                    var section by remember { mutableStateOf(ShellSection.HOME) }
+                    val colors = LocalMonoColors.current
+
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val isTabletOrLandscape = maxWidth >= 700.dp
+
+                        if (isTabletOrLandscape) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding()
+                                    .navigationBarsPadding()
+                            ) {
+                                Surface(
+                                    color = colors.secondaryBackground,
+                                    border = BorderStroke(1.dp, colors.border),
+                                    modifier = Modifier.width(224.dp).fillMaxHeight()
                                 ) {
-                                    compactTabs.forEach { tab ->
-                                        NavigationBarItem(
-                                            selected = activeCompact == tab,
-                                            onClick = { section = tab },
-                                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                            label = { Text(tab.label, maxLines = 1) },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = colors.accent,
-                                                selectedTextColor = colors.accent,
-                                                indicatorColor = colors.accentSubtle,
-                                                unselectedIconColor = colors.secondaryText,
-                                                unselectedTextColor = colors.secondaryText
-                                            ),
-                                            modifier = Modifier.testTag("bottom_nav_${tab.name.lowercase()}")
-                                        )
+                                    Column(
+                                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                                        verticalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                                            ) {
+                                                MonoLogoMark()
+                                                Column {
+                                                    Text("MonoOffice", style = MaterialTheme.typography.titleMedium, color = colors.primaryText)
+                                                    Text("v3.0.0 • 6 Apps", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                                                }
+                                            }
+                                            HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 6.dp))
+
+                                            ShellSection.entries.forEach { item ->
+                                                val selected = section == item
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .minimumInteractiveComponentSize()
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(if (selected) colors.accentSubtle else Color.Transparent)
+                                                        .clickable { section = item }
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                        .testTag("sidebar_${item.name.lowercase()}"),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = item.icon,
+                                                        contentDescription = item.label,
+                                                        tint = if (selected) colors.accent else colors.secondaryText,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                    Text(
+                                                        text = item.label,
+                                                        style = MaterialTheme.typography.labelLarge.copy(
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                                        ),
+                                                        color = if (selected) colors.accent else colors.primaryText
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = colors.surface,
+                                            border = BorderStroke(1.dp, colors.border)
+                                        ) {
+                                            Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                                                Text("LOCAL STORAGE", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                                                Spacer(Modifier.height(4.dp))
+                                                Text(
+                                                    text = Formatter.formatShortFileSize(context, dashboardState.storageOverview.totalBytes),
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoCodeFont),
+                                                    color = colors.primaryText
+                                                )
+                                                Text(
+                                                    text = "${dashboardState.storageOverview.documentCount} local doc(s) • ${openTabs.size} tab(s)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.secondaryText
+                                                )
+                                            }
+                                        }
                                     }
+                                }
+
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    ShellSectionContent(
+                                        section = section,
+                                        onSelectSection = { section = it },
+                                        dashboardVm = dashboardVm,
+                                        dashboardState = dashboardState,
+                                        isGridView = prefs.showGridView,
+                                        onOpenDocument = openDocument,
+                                        onImportFile = { importLauncher.launch(arrayOf("*/*")) },
+                                        onLaunchApp = launchAppById
+                                    )
                                 }
                             }
-                        ) { innerPadding ->
-                            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                                ShellSectionContent(
-                                    section = section,
-                                    onSelectSection = { section = it },
-                                    dashboardVm = dashboardVm,
-                                    dashboardState = dashboardState,
-                                    isGridView = prefs.showGridView,
-                                    onOpenDocument = openDocument,
-                                    onOpenPdfPicker = { pdfLauncher.launch(arrayOf("application/pdf")) },
-                                    onImportFile = { importLauncher.launch(arrayOf("*/*")) },
-                                    onLaunchApp = { appId ->
-                                        if (appId == "files") section = ShellSection.FILES else launchAppById(appId)
+                        } else {
+                            Scaffold(
+                                containerColor = colors.background,
+                                contentWindowInsets = WindowInsets.safeDrawing,
+                                bottomBar = {
+                                    val compactTabs = listOf(ShellSection.HOME, ShellSection.FILES, ShellSection.APPS, ShellSection.SETTINGS)
+                                    val activeCompact = when (section) {
+                                        ShellSection.RECENT, ShellSection.STARRED, ShellSection.TRASH -> ShellSection.HOME
+                                        else -> section
                                     }
-                                )
+                                    NavigationBar(
+                                        containerColor = colors.secondaryBackground,
+                                        contentColor = colors.primaryText
+                                    ) {
+                                        compactTabs.forEach { tab ->
+                                            NavigationBarItem(
+                                                selected = activeCompact == tab,
+                                                onClick = { section = tab },
+                                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                                label = { Text(tab.label, maxLines = 1) },
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    selectedIconColor = colors.accent,
+                                                    selectedTextColor = colors.accent,
+                                                    indicatorColor = colors.accentSubtle,
+                                                    unselectedIconColor = colors.secondaryText,
+                                                    unselectedTextColor = colors.secondaryText
+                                                ),
+                                                modifier = Modifier.testTag("bottom_nav_${tab.name.lowercase()}")
+                                            )
+                                        }
+                                    }
+                                }
+                            ) { innerPadding ->
+                                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                                    ShellSectionContent(
+                                        section = section,
+                                        onSelectSection = { section = it },
+                                        dashboardVm = dashboardVm,
+                                        dashboardState = dashboardState,
+                                        isGridView = prefs.showGridView,
+                                        onOpenDocument = openDocument,
+                                        onImportFile = { importLauncher.launch(arrayOf("*/*")) },
+                                        onLaunchApp = launchAppById
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            composable(
-                route = "writer/{docId}",
-                arguments = listOf(navArgument("docId") { type = NavType.StringType })
-            ) { entry ->
-                val docId = entry.arguments?.getString("docId") ?: return@composable
-                val vm: WriterViewModel = viewModel(
-                    key = "writer_$docId",
-                    factory = WriterViewModel.Factory(docId, container.repository, container.suiteRepository)
-                )
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    WriterScreen(
-                        viewModel = vm,
-                        onNavigateBack = {
-                            dashboardVm.refreshStorageOverview()
-                            navController.popBackStack()
-                        }
+                val editorModifier = if (openTabs.isEmpty()) {
+                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                } else {
+                    Modifier.fillMaxSize().navigationBarsPadding()
+                }
+
+                composable(
+                    route = "writer/{docId}",
+                    arguments = listOf(navArgument("docId") { type = NavType.StringType })
+                ) { entry ->
+                    val docId = entry.arguments?.getString("docId") ?: return@composable
+                    val vm: WriterViewModel = viewModel(
+                        key = "writer_$docId",
+                        factory = WriterViewModel.Factory(docId, container.repository, container.suiteRepository)
                     )
+                    Box(modifier = editorModifier) {
+                        WriterScreen(
+                            viewModel = vm,
+                            onNavigateBack = {
+                                dashboardVm.refreshStorageOverview()
+                                navController.popBackStack("shell", inclusive = false)
+                            }
+                        )
+                    }
+                }
+
+                composable(
+                    route = "sheets/{docId}",
+                    arguments = listOf(navArgument("docId") { type = NavType.StringType })
+                ) { entry ->
+                    val docId = entry.arguments?.getString("docId") ?: return@composable
+                    val vm: SheetsViewModel = viewModel(
+                        key = "sheets_$docId",
+                        factory = SheetsViewModel.Factory(docId, container.repository)
+                    )
+                    Box(modifier = editorModifier) {
+                        SheetsScreen(
+                            viewModel = vm,
+                            onNavigateBack = {
+                                dashboardVm.refreshStorageOverview()
+                                navController.popBackStack("shell", inclusive = false)
+                            }
+                        )
+                    }
+                }
+
+                composable(
+                    route = "slides/{docId}",
+                    arguments = listOf(navArgument("docId") { type = NavType.StringType })
+                ) { entry ->
+                    val docId = entry.arguments?.getString("docId") ?: return@composable
+                    val vm: SlidesViewModel = viewModel(
+                        key = "slides_$docId",
+                        factory = SlidesViewModel.Factory(docId, container.repository)
+                    )
+                    Box(modifier = editorModifier) {
+                        SlidesScreen(
+                            viewModel = vm,
+                            onNavigateBack = {
+                                dashboardVm.refreshStorageOverview()
+                                navController.popBackStack("shell", inclusive = false)
+                            }
+                        )
+                    }
+                }
+
+                composable(
+                    route = "notebook/{docId}",
+                    arguments = listOf(navArgument("docId") { type = NavType.StringType })
+                ) { entry ->
+                    val docId = entry.arguments?.getString("docId") ?: return@composable
+                    Box(modifier = editorModifier) {
+                        NotebookScreen(
+                            docId = docId,
+                            repository = container.repository,
+                            onNavigateBack = {
+                                dashboardVm.refreshStorageOverview()
+                                navController.popBackStack("shell", inclusive = false)
+                            }
+                        )
+                    }
+                }
+
+                composable("publish") {
+                    Box(modifier = editorModifier) {
+                        MonoPublishScreen(
+                            suiteRepository = container.suiteRepository,
+                            monoRepository = container.repository,
+                            onNavigateBack = { navController.popBackStack("shell", inclusive = false) }
+                        )
+                    }
+                }
+
+                composable("data") {
+                    Box(modifier = editorModifier) {
+                        MonoDataScreen(
+                            monoRepository = container.repository,
+                            onNavigateBack = { navController.popBackStack("shell", inclusive = false) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenDocumentTabsStrip(
+    tabs: List<OpenWorkspaceTab>,
+    activeDocId: String?,
+    currentRoute: String,
+    onSelectTab: (OpenWorkspaceTab) -> Unit,
+    onGoHome: () -> Unit,
+    onCloseTab: (OpenWorkspaceTab) -> Unit
+) {
+    val colors = LocalMonoColors.current
+    Surface(
+        color = colors.secondaryBackground,
+        border = BorderStroke(1.dp, colors.border),
+        modifier = Modifier.fillMaxWidth().statusBarsPadding()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier.clickable(onClick = onGoHome)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Outlined.Home, contentDescription = "Workspace Home", modifier = Modifier.size(14.dp), tint = colors.accent)
+                    Text("Hub", style = MaterialTheme.typography.labelSmall, color = colors.primaryText)
                 }
             }
 
-            composable(
-                route = "sheets/{docId}",
-                arguments = listOf(navArgument("docId") { type = NavType.StringType })
-            ) { entry ->
-                val docId = entry.arguments?.getString("docId") ?: return@composable
-                val vm: SheetsViewModel = viewModel(
-                    key = "sheets_$docId",
-                    factory = SheetsViewModel.Factory(docId, container.repository)
-                )
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    SheetsScreen(
-                        viewModel = vm,
-                        onNavigateBack = {
-                            dashboardVm.refreshStorageOverview()
-                            navController.popBackStack()
-                        }
-                    )
+            tabs.forEach { tab ->
+                val isSelected = if (tab.route.contains('/')) {
+                    activeDocId != null && tab.route.endsWith(activeDocId) && currentRoute.startsWith(tab.route.substringBefore('/'))
+                } else {
+                    currentRoute == tab.route
                 }
-            }
-
-            composable(
-                route = "slides/{docId}",
-                arguments = listOf(navArgument("docId") { type = NavType.StringType })
-            ) { entry ->
-                val docId = entry.arguments?.getString("docId") ?: return@composable
-                val vm: SlidesViewModel = viewModel(
-                    key = "slides_$docId",
-                    factory = SlidesViewModel.Factory(docId, container.repository)
-                )
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    SlidesScreen(
-                        viewModel = vm,
-                        onNavigateBack = {
-                            dashboardVm.refreshStorageOverview()
-                            navController.popBackStack()
-                        }
-                    )
-                }
-            }
-
-            composable(
-                route = "notebook/{docId}",
-                arguments = listOf(navArgument("docId") { type = NavType.StringType })
-            ) { entry ->
-                val docId = entry.arguments?.getString("docId") ?: return@composable
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    NotebookScreen(
-                        docId = docId,
-                        repository = container.repository,
-                        onNavigateBack = {
-                            dashboardVm.refreshStorageOverview()
-                            navController.popBackStack()
-                        }
-                    )
-                }
-            }
-
-            composable("pdf") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    PdfViewerScreen(
-                        initialUri = pendingPdfUri,
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("tasks") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    TasksScreen(
-                        repository = container.repository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("math") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    MathScreen(
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("mail") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    MailScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("calendar") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    CalendarScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("contacts") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    ContactsScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("planner") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    PlannerScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("project") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    ProjectScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("forms") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    FormsScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("draw") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    DrawScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("whiteboard") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    WhiteboardScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("publisher") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    PublisherScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("database") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    DatabaseScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("automate") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    AutomateScreen(
-                        suiteRepository = container.suiteRepository,
-                        monoRepository = container.repository,
-                        onNavigateBack = {
-                            dashboardVm.refreshStorageOverview()
-                            navController.popBackStack()
-                        }
-                    )
-                }
-            }
-
-            composable("loop") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    LoopScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("lens") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    MonoLensScreen(
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("lists") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    MonoListsScreen(
-                        suiteRepository = container.suiteRepository,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable("clipchamp") {
-                Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    MonoClipchampScreen(
-                        onNavigateBack = { navController.popBackStack() }
-                    )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (isSelected) colors.accentSubtle else colors.surface,
+                    border = BorderStroke(1.dp, if (isSelected) colors.accent else colors.border),
+                    modifier = Modifier.clickable { onSelectTab(tab) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = tab.badge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoCodeFont),
+                            color = if (isSelected) colors.accent else colors.secondaryText
+                        )
+                        Text(
+                            text = tab.title,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = colors.primaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.width(88.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Close tab ${tab.title}",
+                            tint = colors.secondaryText,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clickable { onCloseTab(tab) }
+                        )
+                    }
                 }
             }
         }
@@ -616,7 +571,6 @@ private fun ShellSectionContent(
     dashboardState: com.example.monooffice.features.home.DashboardUiState,
     isGridView: Boolean,
     onOpenDocument: (DocumentMetadata) -> Unit,
-    onOpenPdfPicker: () -> Unit,
     onImportFile: () -> Unit,
     onLaunchApp: (String) -> Unit
 ) {
@@ -652,7 +606,6 @@ private fun ShellSectionContent(
                     dashboardVm.createNewDocument(type, title, onOpenDocument)
                 },
                 onOpenDocument = onOpenDocument,
-                onOpenPdfPicker = onOpenPdfPicker,
                 onImportFile = onImportFile,
                 onOpenTool = onLaunchApp,
                 onToggleStar = { dashboardVm.toggleStar(it) },

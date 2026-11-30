@@ -353,13 +353,14 @@ fun WriterMailMergeDialog(
 ) {
     val colors = LocalMonoColors.current
     val fields = remember(doc) { MailMergeEngine.extractMergeFields(doc) }
-    var useContacts by remember { mutableStateOf(true) }
+    var useCsv by remember { mutableStateOf(sheetDocuments.isEmpty()) }
+    var csvInput by remember { mutableStateOf("Name,Email,Organization\nAlex Rivera,alex@example.com,Mono Labs\nSam Lee,sam@example.com,Open Studio") }
     var selectedSheetId by remember(sheetDocuments) { mutableStateOf(sheetDocuments.firstOrNull()?.id) }
     var rows by remember { mutableStateOf<List<Map<String, String>>>(emptyList()) }
 
-    LaunchedEffect(useContacts, selectedSheetId) {
-        rows = if (useContacts) {
-            viewModel.loadContactMergeRows()
+    LaunchedEffect(useCsv, csvInput, selectedSheetId) {
+        rows = if (useCsv) {
+            MailMergeEngine.rowsFromCsv(csvInput)
         } else {
             selectedSheetId?.let { viewModel.loadSheetMergeRows(it) }.orEmpty()
         }
@@ -370,7 +371,7 @@ fun WriterMailMergeDialog(
         title = { Text("Mail Merge to PDF") },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
@@ -380,17 +381,25 @@ fun WriterMailMergeDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = useContacts,
-                        onClick = { useContacts = true },
-                        label = { Text("Mono Contacts") }
+                        selected = !useCsv,
+                        onClick = { useCsv = false },
+                        label = { Text("MonoSheet (${sheetDocuments.size})") }
                     )
                     FilterChip(
-                        selected = !useContacts,
-                        onClick = { useContacts = false },
-                        label = { Text("Local Sheet (${sheetDocuments.size})") }
+                        selected = useCsv,
+                        onClick = { useCsv = true },
+                        label = { Text("CSV Table") }
                     )
                 }
-                if (!useContacts && sheetDocuments.isNotEmpty()) {
+                if (useCsv) {
+                    OutlinedTextField(
+                        value = csvInput,
+                        onValueChange = { csvInput = it },
+                        label = { Text("CSV Data (Row 1 = Headers)") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (sheetDocuments.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         sheetDocuments.forEach { sheetMeta ->
                             Row(
@@ -409,6 +418,8 @@ fun WriterMailMergeDialog(
                             }
                         }
                     }
+                } else {
+                    Text("No MonoSheet files found. Switch to CSV Table or create a MonoSheet first.", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
                 }
                 HorizontalDivider()
                 Text("Records ready: ${rows.size}", style = MaterialTheme.typography.labelMedium, color = colors.primaryText)

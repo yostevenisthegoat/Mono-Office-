@@ -106,4 +106,29 @@ object MailMergeEngine {
                 "Group" to c.groupName
             )
         }
+
+    fun rowsFromTableData(columns: List<String>, rows: List<List<String>>): List<Map<String, String>> {
+        if (columns.isEmpty()) return emptyList()
+        return rows.map { row ->
+            val map = linkedMapOf<String, String>()
+            columns.forEachIndexed { idx, col ->
+                map[col] = row.getOrElse(idx) { "" }
+            }
+            map
+        }
+    }
+
+    fun rowsFromCsv(csv: String): List<Map<String, String>> {
+        val lines = csv.replace("\r\n", "\n").split('\n').filter { it.isNotBlank() }
+        if (lines.size < 2) return emptyList()
+        val headers = lines.first().split(',').map { it.trim().trim('"') }
+        return lines.drop(1).mapNotNull { line ->
+            val vals = line.split(',').map { it.trim().trim('"') }
+            val map = linkedMapOf<String, String>()
+            headers.forEachIndexed { idx, h ->
+                if (h.isNotBlank()) map[h] = vals.getOrElse(idx) { "" }
+            }
+            if (map.isEmpty()) null else map
+        }
+    }
 }

@@ -6,7 +6,8 @@ import java.util.UUID
 enum class PageSizePreset(val label: String, val widthPt: Int, val heightPt: Int) {
     A4("A4 (210 × 297 mm)", 595, 842),
     LETTER("US Letter (8.5 × 11 in)", 612, 792),
-    LEGAL("US Legal (8.5 × 14 in)", 612, 1008)
+    LEGAL("US Legal (8.5 × 14 in)", 612, 1008),
+    EXECUTIVE("Executive (7.25 × 10.5 in)", 522, 756)
 }
 
 enum class PageOrientation(val label: String) {
@@ -48,7 +49,8 @@ enum class ParagraphStyleType(val label: String, val defaultSizeSp: Float, val i
 enum class ListStyleType(val label: String) {
     NONE("None"),
     BULLET("Bulleted"),
-    NUMBERED("Numbered")
+    NUMBERED("Numbered"),
+    MULTILEVEL("Multilevel")
 }
 
 enum class DocFontFamily(val label: String) {
@@ -56,6 +58,26 @@ enum class DocFontFamily(val label: String) {
     PLUS_JAKARTA("Jakarta Display"),
     MERRIWEATHER("Merriweather Serif"),
     JETBRAINS_MONO("JetBrains Mono")
+}
+
+enum class TextEffectType(val label: String) {
+    NONE("None"),
+    SHADOW("Drop Shadow"),
+    OUTLINE("Outline Accent"),
+    GLOW("Soft Glow")
+}
+
+enum class ContentControlType(val label: String) {
+    TEXT_INPUT("Text Input"),
+    CHECKBOX("Check Box"),
+    DROPDOWN("Drop-Down"),
+    DATE_FIELD("Date Picker")
+}
+
+enum class WriterViewMode(val label: String) {
+    PRINT("Print Layout"),
+    READ("Read Mode"),
+    WEB("Web Layout")
 }
 
 @JsonClass(generateAdapter = true)
@@ -71,7 +93,9 @@ data class TextSpanRun(
     val fontFamily: DocFontFamily = DocFontFamily.INTER,
     val fontSizeSp: Float = 15f,
     val textColorHex: String? = null,
-    val highlightHex: String? = null
+    val highlightHex: String? = null,
+    val letterSpacingSp: Float = 0f,
+    val effect: TextEffectType = TextEffectType.NONE
 )
 
 enum class DocBlockKind {
@@ -79,7 +103,18 @@ enum class DocBlockKind {
     TABLE,
     IMAGE,
     PAGE_BREAK,
-    DIVIDER
+    DIVIDER,
+    SECTION_BREAK,
+    SHAPE,
+    CHART,
+    TEXT_BOX,
+    WORDART,
+    EQUATION,
+    DIAGRAM,
+    HYPERLINK,
+    CONTENT_CONTROL,
+    COVER_PAGE,
+    DROP_CAP
 }
 
 @JsonClass(generateAdapter = true)
@@ -90,14 +125,30 @@ data class DocBlock(
     val styleType: ParagraphStyleType = ParagraphStyleType.BODY,
     val alignment: DocAlignment = DocAlignment.LEFT,
     val lineSpacing: Float = 1.35f,
+    val spaceBeforePt: Float = 0f,
+    val spaceAfterPt: Float = 6f,
     val indentLevel: Int = 0,
     val listStyle: ListStyleType = ListStyleType.NONE,
+    val borderEnabled: Boolean = false,
+    val borderColorHex: String? = null,
+    val shadingHex: String? = null,
+    val tabStopPt: Int = 36,
+    val bookmarkName: String? = null,
     val runs: List<TextSpanRun> = emptyList(),
     val tableRows: List<List<String>> = emptyList(),
     val tableHasHeader: Boolean = true,
     val imagePath: String? = null,
     val imageCaption: String = "",
-    val imageWidthPercent: Float = 0.85f
+    val imageWidthPercent: Float = 0.85f,
+    val shapeKind: String = "RECT",
+    val accentHex: String = "#2D55E5",
+    val hyperlinkUrl: String = "",
+    val captionLabel: String = "",
+    val chartLabels: List<String> = emptyList(),
+    val chartValues: List<Float> = emptyList(),
+    val controlType: ContentControlType = ContentControlType.TEXT_INPUT,
+    val controlOptions: List<String> = emptyList(),
+    val controlValue: String = ""
 )
 
 @JsonClass(generateAdapter = true)
@@ -134,6 +185,42 @@ data class DocFootnote(
 )
 
 @JsonClass(generateAdapter = true)
+data class DocCitation(
+    val id: String = UUID.randomUUID().toString(),
+    val key: String,
+    val author: String,
+    val title: String,
+    val year: String,
+    val publisher: String = "",
+    val style: String = "APA"
+)
+
+@JsonClass(generateAdapter = true)
+data class DocCustomStyle(
+    val name: String,
+    val fontFamily: DocFontFamily = DocFontFamily.INTER,
+    val fontSizeSp: Float = 15f,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val colorHex: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class DocMacro(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val actions: List<String> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class DocProperties(
+    val author: String = "MonoOffice User",
+    val subject: String = "",
+    val keywords: String = "",
+    val category: String = "General"
+)
+
+@JsonClass(generateAdapter = true)
 data class MonoDocDocument(
     val id: String,
     val title: String,
@@ -144,9 +231,20 @@ data class MonoDocDocument(
     val watermarkText: String = "",
     val readOnly: Boolean = false,
     val trackChangesEnabled: Boolean = false,
+    val documentThemeName: String = "Mono Classic",
+    val themePrimaryHex: String = "#2D55E5",
+    val pageBorderEnabled: Boolean = false,
+    val pageBorderColorHex: String = "#171717",
+    val passwordHash: String? = null,
+    val digitalSignatureSeal: String? = null,
     val blocks: List<DocBlock> = listOf(DocBlock()),
     val comments: List<DocComment> = emptyList(),
     val revisions: List<DocRevision> = emptyList(),
     val footnotes: List<DocFootnote> = emptyList(),
+    val citations: List<DocCitation> = emptyList(),
+    val customStyles: List<DocCustomStyle> = emptyList(),
+    val customDictionary: List<String> = emptyList(),
+    val macros: List<DocMacro> = emptyList(),
+    val properties: DocProperties = DocProperties(),
     val importWarnings: List<String> = emptyList()
 )

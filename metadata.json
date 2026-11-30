@@ -1,6 +1,6 @@
 {
   "name": "MonoOffice",
-  "description": "100% local, offline-first, open-source Android office suite featuring all 20 MonoOffice & Microsoft 365-style productivity apps with customizable Mono themes.",
+  "description": "100% local, offline-first, open-source Android office suite featuring the 6 core apps: MonoDocs, MonoSheet, MonoSlides, MonoNotes, MonoPublish, and MonoData with customizable Mono themes.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

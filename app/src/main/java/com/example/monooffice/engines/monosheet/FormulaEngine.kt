@@ -1,17 +1,28 @@
 package com.example.monooffice.engines.monosheet
 
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import java.io.OutputStream
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.round
+import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 sealed class EvalValue {
     data class Num(val value: Double) : EvalValue()
@@ -59,6 +70,12 @@ fun formatRawNumber(n: Double): String {
     }
 }
 
+data class FormulaAuditIssue(
+    val cellRef: String,
+    val formula: String,
+    val issue: String
+)
+
 class FormulaEngine {
 
     private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
@@ -91,6 +108,45 @@ class FormulaEngine {
         return (rowNum - 1) to (col - 1)
     }
 
+    fun shiftFormulaReferences(formula: String, rowDelta: Int, colDelta: Int): String {
+        if (!formula.startsWith("=")) return formula
+        val regex = Regex("(\\\$?)([A-Z]+)(\\\$?)([1-9][0-9]*)")
+        return regex.replace(formula) { m ->
+            val colAbs = m.groupValues[1] == "$"
+            val colStr = m.groupValues[2]
+            val rowAbs = m.groupValues[3] == "$"
+            val rowNum = m.groupValues[4].toIntOrNull() ?: return@replace m.value
+            val coord = parseCellRef("$colStr$rowNum") ?: return@replace m.value
+            val nextRow = if (rowAbs) coord.first else (coord.first + rowDelta).coerceAtLeast(0)
+            val nextCol = if (colAbs) coord.second else (coord.second + colDelta).coerceAtLeast(0)
+            "${if (colAbs) "$" else ""}${colIndexToLetter(nextCol)}${if (rowAbs) "$" else ""}${nextRow + 1}"
+        }
+    }
+
+    fun auditFormulas(sheet: MonoWorksheet): List<FormulaAuditIssue> {
+        val issues = mutableListOf<FormulaAuditIssue>()
+        sheet.cells.forEach { cell ->
+            if (cell.errorCode != null) {
+                issues.add(
+                    FormulaAuditIssue(
+                        cellRef = cellRefLabel(cell.row, cell.col),
+                        formula = cell.rawInput,
+                        issue = "Formula evaluated to ${cell.errorCode}"
+                    )
+                )
+            } else if (cell.rawInput.startsWith("=") && cell.rawInput.contains("/0")) {
+                issues.add(
+                    FormulaAuditIssue(
+                        cellRef = cellRefLabel(cell.row, cell.col),
+                        formula = cell.rawInput,
+                        issue = "Potential division by zero pattern"
+                    )
+                )
+            }
+        }
+        return issues
+    }
+
     fun recalculate(workbook: MonoWorkbook): MonoWorkbook {
         val sheetMaps = workbook.sheets.associate { sheet ->
             sheet.name.uppercase(Locale.US) to sheet.cells.associateBy { it.row to it.col }.toMutableMap()
@@ -109,7 +165,14 @@ class FormulaEngine {
 
             visiting.add(key)
             val result = if (raw.startsWith("=")) {
-                evaluateFormula(raw.substring(1), sheetName, sheetMaps, ::evalCell)
+                evaluateFormula(
+                    raw.substring(1),
+                    sheetName,
+                    sheetMaps,
+                    workbook.namedRanges,
+                    workbook.customFunctions,
+                    ::evalCell
+                )
             } else {
                 parseLiteral(raw)
             }
@@ -121,7 +184,7 @@ class FormulaEngine {
         val updatedSheets = workbook.sheets.map { sheet ->
             val updatedCells = sheet.cells.map { cell ->
                 val value = evalCell(sheet.name, cell.row, cell.col)
-                val display = formatCellValue(value, cell.style.numberFormat)
+                val display = formatCellValue(value, cell.style.numberFormat, cell.style.decimalPlaces)
                 val err = (value as? EvalValue.Err)?.code
                 cell.copy(cachedDisplay = display, errorCode = err)
             }
@@ -137,27 +200,43 @@ class FormulaEngine {
         if (trimmed.endsWith("%")) {
             trimmed.dropLast(1).toDoubleOrNull()?.let { return EvalValue.Num(it / 100.0) }
         }
-        trimmed.removePrefix("$").replace(",", "").toDoubleOrNull()?.let {
+        trimmed.removePrefix("$").removePrefix("€").replace(",", "").toDoubleOrNull()?.let {
             return EvalValue.Num(it)
         }
         return EvalValue.Str(raw)
     }
 
-    fun formatCellValue(value: EvalValue, format: NumberFormatType): String {
+    fun formatCellValue(
+        value: EvalValue,
+        format: NumberFormatType,
+        decimalPlaces: Int? = null
+    ): String {
         if (value is EvalValue.Err) return value.code
         if (value is EvalValue.Empty) return ""
         if (value !is EvalValue.Num) return value.asString()
         val n = value.value
+        if (decimalPlaces != null && format != NumberFormatType.PERCENT && format != NumberFormatType.DATE) {
+            val d = decimalPlaces.coerceIn(0, 8)
+            val formatted = String.format(Locale.US, "%.${d}f", n)
+            return when (format) {
+                NumberFormatType.CURRENCY -> "$$formatted"
+                NumberFormatType.CURRENCY_EUR -> "€$formatted"
+                NumberFormatType.SCIENTIFIC -> String.format(Locale.US, "%.${d}E", n)
+                else -> formatted
+            }
+        }
         return when (format) {
             NumberFormatType.GENERAL -> formatRawNumber(n)
             NumberFormatType.INTEGER -> round(n).toLong().toString()
             NumberFormatType.DECIMAL_2 -> String.format(Locale.US, "%.2f", n)
             NumberFormatType.CURRENCY -> NumberFormat.getCurrencyInstance(Locale.US).format(n)
-            NumberFormatType.PERCENT -> String.format(Locale.US, "%.1f%%", n * 100.0)
+            NumberFormatType.CURRENCY_EUR -> "€" + String.format(Locale.US, "%.2f", n)
+            NumberFormatType.PERCENT -> String.format(Locale.US, "%.${decimalPlaces?.coerceIn(0, 6) ?: 1}f%%", n * 100.0)
             NumberFormatType.DATE -> {
                 val millis = (n.toLong()) * 86_400_000L
                 SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
             }
+            NumberFormatType.SCIENTIFIC -> String.format(Locale.US, "%.3E", n)
         }
     }
 
@@ -194,7 +273,7 @@ class FormulaEngine {
                     i++
                     tokens.add(Token.Text(sb.toString()))
                 }
-                c in listOf('+', '-', '*', '/', '^', '=') -> {
+                c in listOf('+', '-', '*', '/', '^', '=', '&') -> {
                     tokens.add(Token.Op(c.toString()))
                     i++
                 }
@@ -233,13 +312,30 @@ class FormulaEngine {
         return tokens
     }
 
+    private fun expandNamedRanges(
+        expr: String,
+        namedRanges: Map<String, String>
+    ): String {
+        if (namedRanges.isEmpty()) return expr
+        var out = expr
+        namedRanges.entries.sortedByDescending { it.key.length }.forEach { (name, target) ->
+            if (name.isNotBlank()) {
+                out = out.replace(Regex("(?i)\\b${Regex.escape(name.trim())}\\b"), target.trim())
+            }
+        }
+        return out
+    }
+
     private fun evaluateFormula(
         expr: String,
         currentSheet: String,
         sheets: Map<String, Map<Pair<Int, Int>, CellEntry>>,
+        namedRanges: Map<String, String>,
+        customFunctions: Map<String, String>,
         evalCell: (String, Int, Int) -> EvalValue
     ): EvalValue {
-        val tokens = tokenize(expr) ?: return EvalValue.Err("#SYNTAX!")
+        val resolvedExpr = expandNamedRanges(expr, namedRanges)
+        val tokens = tokenize(resolvedExpr) ?: return EvalValue.Err("#SYNTAX!")
         if (tokens.isEmpty()) return EvalValue.Err("#SYNTAX!")
         var pos = 0
 
@@ -274,35 +370,6 @@ class FormulaEngine {
             return list
         }
 
-        lateinit var parseComparison: () -> EvalValue
-
-        fun parseArgValues(): List<EvalValue> {
-            val values = mutableListOf<EvalValue>()
-            if (peek() == Token.RParen) return values
-            while (true) {
-                val t1 = peek()
-                val t2 = tokens.getOrNull(pos + 1)
-                val t3 = tokens.getOrNull(pos + 2)
-                if (t1 is Token.Ident && t2 == Token.Colon && t3 is Token.Ident) {
-                    pos += 3
-                    val rangeVals = expandRange(t1.v, t3.v)
-                    if (rangeVals == null) {
-                        values.add(EvalValue.Err("#REF!"))
-                    } else {
-                        values.addAll(rangeVals)
-                    }
-                } else {
-                    values.add(parseComparison())
-                }
-                if (peek() == Token.Comma) {
-                    next()
-                } else {
-                    break
-                }
-            }
-            return values
-        }
-
         fun parseRangeMatrix(startIdent: String, endIdent: String): List<List<EvalValue>>? {
             val a = resolveRef(startIdent) ?: return null
             val b = resolveRef(endIdent) ?: return null
@@ -314,8 +381,45 @@ class FormulaEngine {
             return (r1..r2).map { r -> (c1..c2).map { c -> evalCell(sheet, r, c) } }
         }
 
-        fun callFunction(name: String, rawArgStartPos: Int): EvalValue {
+        lateinit var parseComparison: () -> EvalValue
+
+        fun consumeRangeTokenOrExpr(): List<EvalValue> {
+            val t1 = peek()
+            val t2 = tokens.getOrNull(pos + 1)
+            val t3 = tokens.getOrNull(pos + 2)
+            return if (t1 is Token.Ident && t2 == Token.Colon && t3 is Token.Ident) {
+                pos += 3
+                expandRange(t1.v, t3.v) ?: listOf(EvalValue.Err("#REF!"))
+            } else {
+                listOf(parseComparison())
+            }
+        }
+
+        fun parseRawArgsGroups(): List<List<EvalValue>> {
+            val groups = mutableListOf<List<EvalValue>>()
+            if (peek() == Token.RParen) return groups
+            while (true) {
+                groups.add(consumeRangeTokenOrExpr())
+                if (peek() == Token.Comma) next() else break
+            }
+            return groups
+        }
+
+        fun callFunction(name: String): EvalValue {
             val fn = name.uppercase(Locale.US)
+            // Custom workbook formula functions (substitute X / ARG1 with 1st arg)
+            customFunctions.entries.firstOrNull { it.key.equals(fn, ignoreCase = true) }?.let { (_, body) ->
+                val args = parseRawArgsGroups().flatten()
+                if (next() != Token.RParen) return EvalValue.Err("#SYNTAX!")
+                var replaced = body.trim().removePrefix("=")
+                val xStr = args.firstOrNull()?.asString() ?: "0"
+                replaced = replaced.replace(Regex("(?i)\\b(X|ARG1)\\b"), xStr)
+                args.forEachIndexed { idx, v ->
+                    replaced = replaced.replace(Regex("(?i)\\bARG${idx + 1}\\b"), v.asString())
+                }
+                return evaluateFormula(replaced, currentSheet, sheets, namedRanges, emptyMap(), evalCell)
+            }
+
             if (fn == "VLOOKUP") {
                 val lookup = parseComparison()
                 if (next() != Token.Comma) return EvalValue.Err("#VALUE!")
@@ -325,8 +429,7 @@ class FormulaEngine {
                 if (next() != Token.Comma) return EvalValue.Err("#VALUE!")
                 val colIdxVal = parseComparison().asDouble()?.toInt() ?: return EvalValue.Err("#VALUE!")
                 if (peek() == Token.Comma) {
-                    next()
-                    parseComparison()
+                    next(); parseComparison()
                 }
                 if (next() != Token.RParen) return EvalValue.Err("#SYNTAX!")
                 val matrix = parseRangeMatrix(t1.v, t2.v) ?: return EvalValue.Err("#REF!")
@@ -340,9 +443,44 @@ class FormulaEngine {
                 return EvalValue.Err("#N/A")
             }
 
-            val args = parseArgValues()
+            if (fn == "HLOOKUP") {
+                val lookup = parseComparison()
+                if (next() != Token.Comma) return EvalValue.Err("#VALUE!")
+                val t1 = next() as? Token.Ident ?: return EvalValue.Err("#REF!")
+                if (next() != Token.Colon) return EvalValue.Err("#REF!")
+                val t2 = next() as? Token.Ident ?: return EvalValue.Err("#REF!")
+                if (next() != Token.Comma) return EvalValue.Err("#VALUE!")
+                val rowIdxVal = parseComparison().asDouble()?.toInt() ?: return EvalValue.Err("#VALUE!")
+                if (peek() == Token.Comma) {
+                    next(); parseComparison()
+                }
+                if (next() != Token.RParen) return EvalValue.Err("#SYNTAX!")
+                val matrix = parseRangeMatrix(t1.v, t2.v) ?: return EvalValue.Err("#REF!")
+                if (rowIdxVal < 1 || rowIdxVal > matrix.size || matrix.isEmpty()) return EvalValue.Err("#REF!")
+                val target = lookup.asString()
+                val colIdx = matrix[0].indexOfFirst { it.asString().equals(target, ignoreCase = true) }
+                return if (colIdx >= 0) matrix[rowIdxVal - 1][colIdx] else EvalValue.Err("#N/A")
+            }
+
+            if (fn == "INDEX") {
+                val t1 = next() as? Token.Ident ?: return EvalValue.Err("#REF!")
+                if (next() != Token.Colon) return EvalValue.Err("#REF!")
+                val t2 = next() as? Token.Ident ?: return EvalValue.Err("#REF!")
+                if (next() != Token.Comma) return EvalValue.Err("#VALUE!")
+                val rowIdx = parseComparison().asDouble()?.toInt() ?: return EvalValue.Err("#VALUE!")
+                val colIdx = if (peek() == Token.Comma) {
+                    next()
+                    parseComparison().asDouble()?.toInt() ?: 1
+                } else 1
+                if (next() != Token.RParen) return EvalValue.Err("#SYNTAX!")
+                val matrix = parseRangeMatrix(t1.v, t2.v) ?: return EvalValue.Err("#REF!")
+                if (rowIdx !in 1..matrix.size || colIdx !in 1..matrix[0].size) return EvalValue.Err("#REF!")
+                return matrix[rowIdx - 1][colIdx - 1]
+            }
+
+            val groups = parseRawArgsGroups()
             if (next() != Token.RParen) return EvalValue.Err("#SYNTAX!")
-            return evaluateFunction(fn, args)
+            return evaluateGroupedFunction(fn, groups)
         }
 
         fun parsePrimary(): EvalValue {
@@ -357,7 +495,7 @@ class FormulaEngine {
                 is Token.Ident -> {
                     if (peek() == Token.LParen) {
                         next()
-                        callFunction(tok.v, pos)
+                        callFunction(tok.v)
                     } else if (tok.v.equals("TRUE", true)) {
                         EvalValue.Bool(true)
                     } else if (tok.v.equals("FALSE", true)) {
@@ -414,32 +552,36 @@ class FormulaEngine {
             return left
         }
 
-        fun parseAddSub(): EvalValue {
+        fun parseAddSubConcat(): EvalValue {
             var left = parseMulDiv()
-            while (peek() is Token.Op && (peek() as Token.Op).v in listOf("+", "-")) {
+            while (peek() is Token.Op && (peek() as Token.Op).v in listOf("+", "-", "&")) {
                 val op = (next() as Token.Op).v
                 val right = parseMulDiv()
                 if (left is EvalValue.Err) return left
                 if (right is EvalValue.Err) return right
-                val l = left.asDouble() ?: return EvalValue.Err("#VALUE!")
-                val r = right.asDouble() ?: return EvalValue.Err("#VALUE!")
-                left = EvalValue.Num(if (op == "+") l + r else l - r)
+                if (op == "&") {
+                    left = EvalValue.Str(left.asString() + right.asString())
+                } else {
+                    val l = left.asDouble() ?: return EvalValue.Err("#VALUE!")
+                    val r = right.asDouble() ?: return EvalValue.Err("#VALUE!")
+                    left = EvalValue.Num(if (op == "+") l + r else l - r)
+                }
             }
             return left
         }
 
         parseComparison = {
-            var left = parseAddSub()
+            var left = parseAddSubConcat()
             while (peek() is Token.Op && (peek() as Token.Op).v in listOf("=", "<>", "<", "<=", ">", ">=") && left !is EvalValue.Err) {
                 val op = (next() as Token.Op).v
-                val right = parseAddSub()
+                val right = parseAddSubConcat()
                 if (right is EvalValue.Err) {
                     left = right
                     break
                 }
                 val ln = left.asDouble()
                 val rn = right.asDouble()
-                val res = if (ln != null && rn != null) {
+                val res = if (ln != null && rn != null && left !is EvalValue.Str && right !is EvalValue.Str) {
                     when (op) {
                         "=" -> ln == rn
                         "<>" -> ln != rn
@@ -470,8 +612,9 @@ class FormulaEngine {
         return if (pos < tokens.size && out !is EvalValue.Err) EvalValue.Err("#SYNTAX!") else out
     }
 
-    private fun evaluateFunction(fn: String, args: List<EvalValue>): EvalValue {
-        if (fn != "IFERROR" && fn != "IF") {
+    private fun evaluateGroupedFunction(fn: String, groups: List<List<EvalValue>>): EvalValue {
+        val args = groups.flatten()
+        if (fn !in setOf("IFERROR", "IF", "IFS", "XLOOKUP", "ISBLANK", "ISNUMBER")) {
             args.firstOrNull { it is EvalValue.Err }?.let { return it }
         }
         val nums = args.mapNotNull {
@@ -495,38 +638,135 @@ class FormulaEngine {
                     EvalValue.Num(if (s.size % 2 == 0) (s[m - 1] + s[m]) / 2.0 else s[m])
                 }
             }
+            "STDEV" -> {
+                if (nums.size < 2) EvalValue.Err("#DIV/0!")
+                else {
+                    val mean = nums.average()
+                    val variance = nums.sumOf { (it - mean).pow(2) } / (nums.size - 1)
+                    EvalValue.Num(sqrt(variance))
+                }
+            }
+            "VAR" -> {
+                if (nums.size < 2) EvalValue.Err("#DIV/0!")
+                else {
+                    val mean = nums.average()
+                    EvalValue.Num(nums.sumOf { (it - mean).pow(2) } / (nums.size - 1))
+                }
+            }
+            "LARGE" -> {
+                val range = groups.getOrNull(0)?.mapNotNull { it.asDouble() }?.sortedDescending() ?: return EvalValue.Err("#VALUE!")
+                val k = groups.getOrNull(1)?.firstOrNull()?.asDouble()?.toInt() ?: return EvalValue.Err("#VALUE!")
+                if (k !in 1..range.size) EvalValue.Err("#NUM!") else EvalValue.Num(range[k - 1])
+            }
+            "SMALL" -> {
+                val range = groups.getOrNull(0)?.mapNotNull { it.asDouble() }?.sorted() ?: return EvalValue.Err("#VALUE!")
+                val k = groups.getOrNull(1)?.firstOrNull()?.asDouble()?.toInt() ?: return EvalValue.Err("#VALUE!")
+                if (k !in 1..range.size) EvalValue.Err("#NUM!") else EvalValue.Num(range[k - 1])
+            }
             "COUNT" -> EvalValue.Num(nums.size.toDouble())
             "COUNTA" -> EvalValue.Num(args.count { it !is EvalValue.Empty && it.asString().isNotEmpty() }.toDouble())
             "COUNTIF" -> {
-                if (args.size < 2) EvalValue.Err("#VALUE!")
+                if (groups.size < 2) EvalValue.Err("#VALUE!")
                 else {
-                    val criteria = args.last().asString()
-                    val range = args.dropLast(1)
-                    val matched = range.count { v -> matchesCriteria(v, criteria) }
-                    EvalValue.Num(matched.toDouble())
+                    val range = groups[0]
+                    val criteria = groups[1].firstOrNull()?.asString().orEmpty()
+                    EvalValue.Num(range.count { matchesCriteria(it, criteria) }.toDouble())
                 }
             }
-            "ABS" -> {
-                val v = args.firstOrNull()?.asDouble() ?: return EvalValue.Err("#VALUE!")
-                EvalValue.Num(abs(v))
+            "COUNTIFS" -> {
+                if (groups.size < 2 || groups.size % 2 != 0) return EvalValue.Err("#VALUE!")
+                val len = groups[0].size
+                var count = 0
+                for (i in 0 until len) {
+                    var ok = true
+                    var p = 0
+                    while (p < groups.size) {
+                        val r = groups[p]
+                        val c = groups[p + 1].firstOrNull()?.asString().orEmpty()
+                        if (i >= r.size || !matchesCriteria(r[i], c)) { ok = false; break }
+                        p += 2
+                    }
+                    if (ok) count++
+                }
+                EvalValue.Num(count.toDouble())
             }
+            "SUMIF" -> {
+                if (groups.size < 2) return EvalValue.Err("#VALUE!")
+                val condRange = groups[0]
+                val criteria = groups[1].firstOrNull()?.asString().orEmpty()
+                val sumRange = groups.getOrNull(2) ?: condRange
+                var total = 0.0
+                condRange.forEachIndexed { idx, v ->
+                    if (matchesCriteria(v, criteria)) {
+                        total += sumRange.getOrNull(idx)?.asDouble() ?: 0.0
+                    }
+                }
+                EvalValue.Num(total)
+            }
+            "AVERAGEIF" -> {
+                if (groups.size < 2) return EvalValue.Err("#VALUE!")
+                val condRange = groups[0]
+                val criteria = groups[1].firstOrNull()?.asString().orEmpty()
+                val sumRange = groups.getOrNull(2) ?: condRange
+                val matched = mutableListOf<Double>()
+                condRange.forEachIndexed { idx, v ->
+                    if (matchesCriteria(v, criteria)) {
+                        sumRange.getOrNull(idx)?.asDouble()?.let { matched.add(it) }
+                    }
+                }
+                if (matched.isEmpty()) EvalValue.Err("#DIV/0!") else EvalValue.Num(matched.average())
+            }
+            "SUMIFS" -> {
+                if (groups.size < 3 || (groups.size - 1) % 2 != 0) return EvalValue.Err("#VALUE!")
+                val sumRange = groups[0]
+                var total = 0.0
+                sumRange.forEachIndexed { i, sv ->
+                    var ok = true
+                    var p = 1
+                    while (p < groups.size) {
+                        val cr = groups[p]
+                        val crit = groups[p + 1].firstOrNull()?.asString().orEmpty()
+                        if (i >= cr.size || !matchesCriteria(cr[i], crit)) { ok = false; break }
+                        p += 2
+                    }
+                    if (ok) total += sv.asDouble() ?: 0.0
+                }
+                EvalValue.Num(total)
+            }
+            "MATCH" -> {
+                if (groups.size < 2) return EvalValue.Err("#VALUE!")
+                val lookup = groups[0].firstOrNull()?.asString().orEmpty()
+                val array = groups[1]
+                val idx = array.indexOfFirst { it.asString().equals(lookup, ignoreCase = true) }
+                if (idx >= 0) EvalValue.Num((idx + 1).toDouble()) else EvalValue.Err("#N/A")
+            }
+            "XLOOKUP" -> {
+                if (groups.size < 3) return EvalValue.Err("#VALUE!")
+                val lookup = groups[0].firstOrNull()?.asString().orEmpty()
+                val lookupArr = groups[1]
+                val returnArr = groups[2]
+                val notFound = groups.getOrNull(3)?.firstOrNull() ?: EvalValue.Err("#N/A")
+                val idx = lookupArr.indexOfFirst { it.asString().equals(lookup, ignoreCase = true) }
+                if (idx in returnArr.indices) returnArr[idx] else notFound
+            }
+            "ABS" -> EvalValue.Num(abs(args.firstOrNull()?.asDouble() ?: return EvalValue.Err("#VALUE!")))
             "ROUND" -> {
                 val v = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
-                val digits = args.getOrNull(1)?.asDouble()?.toInt() ?: 0
-                val factor = 10.0.pow(digits)
-                EvalValue.Num(round(v * factor) / factor)
+                val d = args.getOrNull(1)?.asDouble()?.toInt() ?: 0
+                val f = 10.0.pow(d)
+                EvalValue.Num(round(v * f) / f)
             }
             "ROUNDUP" -> {
                 val v = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
-                val digits = args.getOrNull(1)?.asDouble()?.toInt() ?: 0
-                val factor = 10.0.pow(digits)
-                EvalValue.Num(ceil(v * factor) / factor)
+                val d = args.getOrNull(1)?.asDouble()?.toInt() ?: 0
+                val f = 10.0.pow(d)
+                EvalValue.Num(ceil(v * f) / f)
             }
             "ROUNDDOWN", "INT" -> {
                 val v = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
-                val digits = args.getOrNull(1)?.asDouble()?.toInt() ?: 0
-                val factor = 10.0.pow(digits)
-                EvalValue.Num(floor(v * factor) / factor)
+                val d = args.getOrNull(1)?.asDouble()?.toInt() ?: 0
+                val f = 10.0.pow(d)
+                EvalValue.Num(floor(v * f) / f)
             }
             "MOD" -> {
                 val a = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
@@ -542,12 +782,36 @@ class FormulaEngine {
                 val a = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
                 if (a < 0) EvalValue.Err("#NUM!") else EvalValue.Num(sqrt(a))
             }
+            "PI" -> EvalValue.Num(Math.PI)
+            "SIN" -> EvalValue.Num(sin(args.firstOrNull()?.asDouble() ?: return EvalValue.Err("#VALUE!")))
+            "COS" -> EvalValue.Num(cos(args.firstOrNull()?.asDouble() ?: return EvalValue.Err("#VALUE!")))
+            "TAN" -> EvalValue.Num(tan(args.firstOrNull()?.asDouble() ?: return EvalValue.Err("#VALUE!")))
+            "LOG" -> {
+                val a = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                if (a <= 0) EvalValue.Err("#NUM!") else EvalValue.Num(log10(a))
+            }
+            "LN" -> {
+                val a = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                if (a <= 0) EvalValue.Err("#NUM!") else EvalValue.Num(ln(a))
+            }
+            "EXP" -> EvalValue.Num(exp(args.firstOrNull()?.asDouble() ?: return EvalValue.Err("#VALUE!")))
+            "ISBLANK" -> EvalValue.Bool(args.firstOrNull() is EvalValue.Empty || args.firstOrNull()?.asString().isNullOrEmpty())
+            "ISNUMBER" -> EvalValue.Bool(args.firstOrNull() is EvalValue.Num)
             "IF" -> {
                 if (args.size < 2) return EvalValue.Err("#VALUE!")
                 val condVal = args[0]
                 if (condVal is EvalValue.Err) return condVal
                 val cond = condVal.asBoolean() ?: return EvalValue.Err("#VALUE!")
                 if (cond) args[1] else args.getOrNull(2) ?: EvalValue.Bool(false)
+            }
+            "IFS" -> {
+                var i = 0
+                while (i + 1 < args.size) {
+                    val cond = args[i].asBoolean() ?: return EvalValue.Err("#VALUE!")
+                    if (cond) return args[i + 1]
+                    i += 2
+                }
+                EvalValue.Err("#N/A")
             }
             "IFERROR" -> {
                 val first = args.getOrNull(0) ?: return EvalValue.Err("#VALUE!")
@@ -561,10 +825,7 @@ class FormulaEngine {
                 val bools = args.mapNotNull { it.asBoolean() }
                 if (bools.isEmpty()) EvalValue.Err("#VALUE!") else EvalValue.Bool(bools.any { it })
             }
-            "NOT" -> {
-                val b = args.firstOrNull()?.asBoolean() ?: return EvalValue.Err("#VALUE!")
-                EvalValue.Bool(!b)
-            }
+            "NOT" -> EvalValue.Bool(!(args.firstOrNull()?.asBoolean() ?: return EvalValue.Err("#VALUE!")))
             "XOR" -> {
                 val bools = args.mapNotNull { it.asBoolean() }
                 if (bools.isEmpty()) EvalValue.Err("#VALUE!") else EvalValue.Bool(bools.count { it } % 2 == 1)
@@ -573,17 +834,32 @@ class FormulaEngine {
             "TRIM" -> EvalValue.Str(args.firstOrNull()?.asString()?.trim()?.replace(Regex("\\s+"), " ") ?: "")
             "UPPER" -> EvalValue.Str(args.firstOrNull()?.asString()?.uppercase(Locale.US) ?: "")
             "LOWER" -> EvalValue.Str(args.firstOrNull()?.asString()?.lowercase(Locale.US) ?: "")
+            "PROPER" -> EvalValue.Str(
+                (args.firstOrNull()?.asString() ?: "").split(Regex("\\s+"))
+                    .joinToString(" ") { w -> w.lowercase(Locale.US).replaceFirstChar { it.titlecase(Locale.US) } }
+            )
             "CONCAT" -> EvalValue.Str(args.joinToString("") { it.asString() })
-            "LEFT" -> {
-                val s = args.getOrNull(0)?.asString() ?: ""
-                val n = args.getOrNull(1)?.asDouble()?.toInt() ?: 1
-                EvalValue.Str(s.take(n.coerceAtLeast(0)))
+            "TEXTJOIN" -> {
+                val delim = groups.getOrNull(0)?.firstOrNull()?.asString() ?: ""
+                val ignoreEmpty = groups.getOrNull(1)?.firstOrNull()?.asBoolean() ?: true
+                val items = groups.drop(2).flatten().map { it.asString() }
+                EvalValue.Str(items.filter { !ignoreEmpty || it.isNotEmpty() }.joinToString(delim))
             }
-            "RIGHT" -> {
-                val s = args.getOrNull(0)?.asString() ?: ""
-                val n = args.getOrNull(1)?.asDouble()?.toInt() ?: 1
-                EvalValue.Str(s.takeLast(n.coerceAtLeast(0)))
+            "SUBSTITUTE" -> {
+                val text = args.getOrNull(0)?.asString() ?: ""
+                val old = args.getOrNull(1)?.asString() ?: ""
+                val newStr = args.getOrNull(2)?.asString() ?: ""
+                EvalValue.Str(if (old.isEmpty()) text else text.replace(old, newStr))
             }
+            "FIND" -> {
+                val needle = args.getOrNull(0)?.asString() ?: ""
+                val haystack = args.getOrNull(1)?.asString() ?: ""
+                val start = ((args.getOrNull(2)?.asDouble()?.toInt() ?: 1) - 1).coerceAtLeast(0)
+                val idx = haystack.indexOf(needle, startIndex = start)
+                if (idx >= 0) EvalValue.Num((idx + 1).toDouble()) else EvalValue.Err("#VALUE!")
+            }
+            "LEFT" -> EvalValue.Str((args.getOrNull(0)?.asString() ?: "").take((args.getOrNull(1)?.asDouble()?.toInt() ?: 1).coerceAtLeast(0)))
+            "RIGHT" -> EvalValue.Str((args.getOrNull(0)?.asString() ?: "").takeLast((args.getOrNull(1)?.asDouble()?.toInt() ?: 1).coerceAtLeast(0)))
             "MID" -> {
                 val s = args.getOrNull(0)?.asString() ?: ""
                 val start = (args.getOrNull(1)?.asDouble()?.toInt() ?: 1) - 1
@@ -592,16 +868,87 @@ class FormulaEngine {
                 else EvalValue.Str(s.substring(start, (start + len).coerceAtMost(s.length)))
             }
             "TODAY", "NOW" -> EvalValue.Num((System.currentTimeMillis() / 86_400_000L).toDouble())
+            "DATE" -> {
+                val y = args.getOrNull(0)?.asDouble()?.toInt() ?: 1970
+                val m = (args.getOrNull(1)?.asDouble()?.toInt() ?: 1) - 1
+                val d = args.getOrNull(2)?.asDouble()?.toInt() ?: 1
+                val cal = Calendar.getInstance().apply { set(y, m, d, 0, 0, 0) }
+                EvalValue.Num((cal.timeInMillis / 86_400_000L).toDouble())
+            }
+            "TIME" -> {
+                val h = args.getOrNull(0)?.asDouble()?.toInt() ?: 0
+                val m = args.getOrNull(1)?.asDouble()?.toInt() ?: 0
+                val s = args.getOrNull(2)?.asDouble()?.toInt() ?: 0
+                EvalValue.Num((h * 3600 + m * 60 + s) / 86400.0)
+            }
+            "YEAR" -> {
+                val days = args.firstOrNull()?.asDouble()?.toLong() ?: return EvalValue.Err("#VALUE!")
+                val cal = Calendar.getInstance().apply { timeInMillis = days * 86_400_000L }
+                EvalValue.Num(cal.get(Calendar.YEAR).toDouble())
+            }
+            "MONTH" -> {
+                val days = args.firstOrNull()?.asDouble()?.toLong() ?: return EvalValue.Err("#VALUE!")
+                val cal = Calendar.getInstance().apply { timeInMillis = days * 86_400_000L }
+                EvalValue.Num((cal.get(Calendar.MONTH) + 1).toDouble())
+            }
+            "DAY" -> {
+                val days = args.firstOrNull()?.asDouble()?.toLong() ?: return EvalValue.Err("#VALUE!")
+                val cal = Calendar.getInstance().apply { timeInMillis = days * 86_400_000L }
+                EvalValue.Num(cal.get(Calendar.DAY_OF_MONTH).toDouble())
+            }
+            "DATEDIF" -> {
+                val d1 = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                val d2 = args.getOrNull(1)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                val unit = args.getOrNull(2)?.asString()?.uppercase(Locale.US) ?: "D"
+                val diffDays = d2 - d1
+                when (unit) {
+                    "M" -> EvalValue.Num(floor(diffDays / 30.4375))
+                    "Y" -> EvalValue.Num(floor(diffDays / 365.25))
+                    else -> EvalValue.Num(diffDays)
+                }
+            }
             "PMT" -> {
                 val rate = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
                 val nper = args.getOrNull(1)?.asDouble() ?: return EvalValue.Err("#VALUE!")
                 val pv = args.getOrNull(2)?.asDouble() ?: return EvalValue.Err("#VALUE!")
                 if (nper == 0.0) EvalValue.Err("#DIV/0!")
                 else if (rate == 0.0) EvalValue.Num(-pv / nper)
-                else {
-                    val pmt = -pv * (rate * (1 + rate).pow(nper)) / ((1 + rate).pow(nper) - 1)
-                    EvalValue.Num(pmt)
+                else EvalValue.Num(-pv * (rate * (1 + rate).pow(nper)) / ((1 + rate).pow(nper) - 1))
+            }
+            "FV" -> {
+                val rate = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                val nper = args.getOrNull(1)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                val pmt = args.getOrNull(2)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                val pv = args.getOrNull(3)?.asDouble() ?: 0.0
+                if (rate == 0.0) EvalValue.Num(-(pv + pmt * nper))
+                else EvalValue.Num(-pv * (1 + rate).pow(nper) - pmt * (((1 + rate).pow(nper) - 1) / rate))
+            }
+            "PV" -> {
+                val rate = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                val nper = args.getOrNull(1)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                val pmt = args.getOrNull(2)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                if (rate == 0.0) EvalValue.Num(-pmt * nper)
+                else EvalValue.Num(-pmt * (1 - (1 + rate).pow(-nper)) / rate)
+            }
+            "NPV" -> {
+                val rate = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                val flows = args.drop(1).mapNotNull { it.asDouble() }
+                var sum = 0.0
+                flows.forEachIndexed { idx, cf -> sum += cf / (1.0 + rate).pow(idx + 1) }
+                EvalValue.Num(sum)
+            }
+            "RATE" -> {
+                val nper = args.getOrNull(0)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                val pmt = args.getOrNull(1)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                val pv = args.getOrNull(2)?.asDouble() ?: return EvalValue.Err("#VALUE!")
+                if (nper <= 0 || pv == 0.0) return EvalValue.Err("#NUM!")
+                var r = 0.05
+                repeat(20) {
+                    val f = pv * r + pmt * (1 - (1 + r).pow(-nper))
+                    val df = pv + pmt * nper * (1 + r).pow(-nper - 1)
+                    if (abs(df) > 1e-9) r -= f / df
                 }
+                EvalValue.Num(r)
             }
             else -> EvalValue.Err("#NAME?")
         }
@@ -665,6 +1012,62 @@ class FormulaEngine {
             )
         )
         return recalculate(wb)
+    }
+
+    fun exportToPdf(workbook: MonoWorkbook, outputStream: OutputStream) {
+        val sheet = workbook.sheets.getOrNull(workbook.activeSheetIndex) ?: return
+        val pdf = PdfDocument()
+        val pageWidth = 792 // Landscape Letter
+        val pageHeight = 612
+        val margin = 32f
+        val maxRow = (sheet.cells.maxOfOrNull { it.row } ?: 5).coerceAtMost(sheet.rowCount - 1)
+        val maxCol = (sheet.cells.maxOfOrNull { it.col } ?: 5).coerceIn(3, 8)
+        val colW = (pageWidth - margin * 2) / (maxCol + 1)
+        val rowH = 22f
+        val rowsPerPage = ((pageHeight - margin * 2 - 36f) / rowH).toInt().coerceAtLeast(10)
+        val map = sheet.cells.associateBy { it.row to it.col }
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 14f; isFakeBoldText = true; color = AndroidColor.BLACK
+        }
+        val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 10f; color = AndroidColor.BLACK
+        }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 0.8f; color = AndroidColor.GRAY
+        }
+        val headerBg = Paint().apply {
+            style = Paint.Style.FILL; color = AndroidColor.rgb(236, 240, 245)
+        }
+
+        var rowStart = 0
+        var pageNum = 1
+        while (rowStart <= maxRow || pageNum == 1) {
+            val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+            val c = page.canvas
+            c.drawText("${workbook.title} — ${sheet.name} (Page $pageNum)", margin, margin + 12f, titlePaint)
+            var y = margin + 28f
+
+            val rowEnd = minOf(maxRow, rowStart + rowsPerPage - 1)
+            for (r in rowStart..rowEnd) {
+                for (col in 0..maxCol) {
+                    val x = margin + col * colW
+                    if (r == 0) c.drawRect(x, y, x + colW, y + rowH, headerBg)
+                    c.drawRect(x, y, x + colW, y + rowH, borderPaint)
+                    val entry = map[r to col]
+                    val txt = entry?.cachedDisplay.orEmpty().take(18)
+                    cellPaint.isFakeBoldText = (r == 0 || entry?.style?.bold == true)
+                    c.drawText(txt, x + 4f, y + 15f, cellPaint)
+                }
+                y += rowH
+            }
+            pdf.finishPage(page)
+            rowStart += rowsPerPage
+            pageNum++
+            if (rowStart > maxRow) break
+        }
+        pdf.writeTo(outputStream)
+        pdf.close()
     }
 
     private fun parseCsvLine(line: String, delimiter: Char): List<String> {

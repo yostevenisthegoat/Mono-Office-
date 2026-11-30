@@ -335,10 +335,11 @@ fun SettingsScreen(
                         Text("Privacy & Open-Source Guarantee", style = MaterialTheme.typography.titleSmall, color = colors.primaryText)
                     }
                     Text(
-                        text = "• MonoOffice v2.0.0 (Apache License 2.0)\n" +
+                        text = "• MonoOffice v3.0.0 (Apache License 2.0)\n" +
+                            "• 6 Core Apps: MonoDocs, MonoSheet, MonoSlides, MonoNotes, MonoPublish, MonoData\n" +
                             "• Zero INTERNET permission in AndroidManifest.xml\n" +
                             "• Zero ads, zero subscriptions, zero telemetry\n" +
-                            "• Documents stored locally as SHA-256 verified ZIP packages (.modoc, .mosheet, .moslide, .monote)",
+                            "• Documents stored locally as SHA-256 verified packages (.modoc, .mosheet, .moslide, .monote, .mopub.zip, .db)",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.secondaryText
                     )

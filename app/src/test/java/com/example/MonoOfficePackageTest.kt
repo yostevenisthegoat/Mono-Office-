@@ -6,6 +6,8 @@ import com.example.monooffice.engines.monodoc.DocBlock
 import com.example.monooffice.engines.monodoc.MonoDocDocument
 import com.example.monooffice.engines.monodoc.MonoDocEngine
 import com.example.monooffice.engines.monosheet.FormulaEngine
+import com.example.monooffice.features.data.DbTemplateKind
+import com.example.monooffice.features.publish.PublishTemplateCatalog
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import org.junit.Assert.assertEquals
@@ -37,6 +39,13 @@ class MonoOfficePackageTest {
             File("app/src/main/res/values/strings.xml")
         ).first { it.exists() }
         assertTrue(stringsFile.readText().contains(">MonoOffice<"))
+    }
+
+    @Test
+    fun `suite strictly exposes the 6 core MonoOffice apps and catalogs`() {
+        assertEquals(listOf(MonoDocumentType.WRITER, MonoDocumentType.SHEETS, MonoDocumentType.SLIDES, MonoDocumentType.NOTEBOOK), MonoDocumentType.entries)
+        assertEquals(19, PublishTemplateCatalog.templates().size)
+        assertEquals(5, DbTemplateKind.entries.size)
     }
 
     @Test

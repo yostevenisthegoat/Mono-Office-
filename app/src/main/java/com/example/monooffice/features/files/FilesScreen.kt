@@ -189,7 +189,7 @@ fun FilesScreen(
                 MonoEmptyState(
                     icon = Icons.Outlined.FolderOpen,
                     title = "Folder is empty",
-                    subtitle = "Import .modoc, .odt, .docx, .csv, or .txt files via Android Storage Access Framework.",
+                    subtitle = "Import .modoc, .mosheet, .moslide, .monote, .docx, .odt, .rtf, .txt, or .csv files via Storage Access Framework.",
                     actionLabel = "Import Local File",
                     onAction = onImportViaSaf
                 )

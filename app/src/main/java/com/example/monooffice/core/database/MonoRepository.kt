@@ -404,6 +404,18 @@ class MonoRepository(
                         saveWriterDocument(imported.copy(id = meta.id, title = baseTitle))
                         getMetadata(meta.id)!!
                     }
+                    "rtf" -> {
+                        val imported = docEngine.importFromRtf(baseTitle, bytes)
+                        val meta = createDocument(MonoDocumentType.WRITER, baseTitle)
+                        saveWriterDocument(imported.copy(id = meta.id, title = baseTitle))
+                        getMetadata(meta.id)!!
+                    }
+                    "doc" -> {
+                        val imported = docEngine.importFromLegacyDoc(baseTitle, bytes)
+                        val meta = createDocument(MonoDocumentType.WRITER, baseTitle)
+                        saveWriterDocument(imported.copy(id = meta.id, title = baseTitle))
+                        getMetadata(meta.id)!!
+                    }
                     else -> {
                         val imported = docEngine.importFromPlainText(baseTitle, bytes.toString(Charsets.UTF_8))
                         val meta = createDocument(MonoDocumentType.WRITER, baseTitle)

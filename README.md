@@ -13,38 +13,35 @@
 
 **MonoOffice** is an original, free, open-source, offline-capable office productivity suite for Android built from the ground up with Kotlin and Jetpack Compose.
 
-Unlike cloud-locked office suites, MonoOffice keeps every document, spreadsheet, presentation, notebook, task, and backup **100% on your device**. The core APK declares **zero `INTERNET` permission**, contains **no advertisements, no subscriptions, no mandatory accounts, and no telemetry**, and stores documents in open, versioned ZIP package formats (`.modoc`, `.mosheet`, `.moslide`, `.monote`) with SHA-256 integrity verification.
+Unlike cloud-locked office suites, MonoOffice keeps every document, spreadsheet, presentation, notebook, publication, and database **100% on your device**. The APK declares **zero `INTERNET` permission**, contains **no advertisements, no subscriptions, no mandatory accounts, and no telemetry**, and stores documents in open, versioned ZIP package formats (`.modoc`, `.mosheet`, `.moslide`, `.monote`, `.mopub.zip`) and local SQLite `.db` files with SHA-256 integrity verification.
 
 ### Key Benefits
-- **100% Local & Private:** All document editing, formula calculation, PDF rendering, and backups happen directly on your Android device.
-- **No Lock-In:** Import and export standard open formats locally via Android Storage Access Framework (ODT, DOCX text extraction, CSV, TSV, Markdown, TXT, PDF).
+- **100% Local & Private:** All editing, formula calculation, PDF/video rendering, spellchecking, SQL execution, and backups happen directly on your Android device.
+- **No Lock-In:** Import and export standard open formats locally via Android Storage Access Framework (DOCX, DOC, ODT, RTF, TXT, Markdown, CSV, TSV, PDF, PNG, MP4, SQLite `.db`).
 - **Custom Mono Design System:** Customize Theme Mode (System / Dark / Light), Surface Style (Classic Mono, OLED Black, Warm Paper, High Contrast), Corner Geometry (Sharp, Balanced, Soft), UI Density, and Accent Presets + Custom `#RRGGBB` Hex Picker.
+- **Multi-Document Workspace Tabs:** Switch quickly across open documents and apps on phones and tablets.
 
 ---
 
-## ✨ Core Features (23 Local Suite Apps)
+## ✨ Core Features (6 Focused Local Apps)
 
-- **📝 Mono Writer Pro (`.modoc`) & 📰 Mono Publisher Pro & 🧩 Mono Loop**
-  - Word processor with Track Changes (Accept/Reject diffs), Threaded Comments, Auto Table of Contents, Styles Gallery, Header/Footer, Footnotes, Word Count, Mail Merge (`{{Field}}` from Contacts/CSV), ODT/DOCX import, and DOCX/ODT/PDF/MD/TXT export.
-  - Multi-page print layout studio (`Mono Publisher`) with vector multi-page PDF export, plus modular block workspace pages in `Mono Loop`.
-- **📊 Mono Sheets Pro (`.mosheet`) & 🗄️ Mono Database & 🗂️ Mono Lists**
-  - Spreadsheet with 35+ formulas, cross-sheet references, Freeze Panes, Sort & AutoFilter, Data Validation dropdowns, Conditional Formatting & Data Bars, Pivot Table Summaries, Goal Seek Solver, Cell Notes, Charts, and CSV/TSV I/O.
-  - Isolated local SQLite workbench (`Mono Database`) and structured `Mono Lists` tracker with Issue/Inventory/Expense templates and Grid/Board/Gallery views + CSV export.
-- **🎞️ Mono Slides Pro (`.moslide`) & 🎨 Mono Draw Pro & 🖍️ Mono Whiteboard**
-  - Presentation editor with Slide Master branding, SmartAlign snap guides, Presenter Mode with live timer, slide reordering, and 16:9 vector PDF handouts export.
-  - Vector diagrammer (`Mono Draw`) with Snap-to-Grid, Swimlane bands, Layer visibility, SVG/PNG export, plus freehand `Mono Whiteboard`.
-- **📓 Mono Notebook Pro (`.monote`) & 📄 Mono PDF Pro & 📷 Mono Lens**
-  - Notebook with cross-notebook Search, Tags, Audio Memo recording/playback, checklists, ink canvas, and Markdown/PDF page export.
-  - Local `PdfRenderer` + `PdfDocument` Pro suite: Merge PDFs, Split/Extract pages, Page Organizer (reorder/rotate), Digital Handwritten Signature stamps, fillable form text boxes, and flattened PDF export.
-  - `Mono Lens` CameraX document scanner + photo picker with crop/rotation/B&W scan enhancement and multi-page PDF export.
-- **🎬 Mono Clipchamp**
-  - 100% local video trimmer & storyboard tool using native Android `MediaExtractor` / `MediaMuxer` with timeline thumbnail strip, title card overlay, trimmed MP4 export, and Storyboard PDF export.
-- **📬 Mono Mail Pro, 📅 Mono Calendar Pro & 📇 Mono Contacts Pro**
-  - Offline mailbox with automated Inbox Rules, custom Email Signatures, and `.eml` I/O; Day/3-Day/Agenda/Month Calendar with local reminder alarms and `.ics` I/O; Address Book with Duplicate Merge and `.vcf` vCard 3.0 I/O.
-- **✅ Mono Tasks, 📋 Mono Planner Pro, 📈 Mono Project Pro, 📝 Mono Forms, ⚙️ Mono Automate & 🧮 Mono Math**
-  - SQLite tasks, Kanban Planner with column WIP limits & card checklists, Gantt Project with Critical Path highlighting & CSV export, offline survey builder, local workflow automation, and scientific calculator/plotter.
-- **📁 Mono Files & Local Backup/Restore**
-  - Folder organization, search, Trash recovery, and verified `.mobackup.zip` backup/restore via Storage Access Framework.
+1. **📝 MonoDocs (`.modoc`)**
+   - Rich document creation & editing with Undo/Redo, Regex Find & Replace, Word/Char/Page count, Styles, Font/Color/Effects, Format Painter, Lists, Multi-Column Layouts, Headers/Footers, Page Numbers, Cover Pages, Watermarks, Tables, Pictures, Equations, WordArt, Footnotes/Endnotes, Citations, Bibliography, Cross-References, Index, Track Changes, Threaded Comments, Document Compare, Offline Spelling/Grammar/Thesaurus, TTS Read Aloud, Mail Merge, Form Controls, Macros, PDF/DOCX/ODT/RTF/TXT export, Print, Password Lock, and Digital Signature Seal.
+
+2. **📊 MonoSheet (`.mosheet`)**
+   - Multi-sheet workbooks with 55+ Excel-compatible functions (`SUM`, `IFS`, `SUMIFS`, `COUNTIFS`, `XLOOKUP`, `INDEX/MATCH`, `DATEDIF`, `STDEV`, `FV/PV/NPV`), Named Ranges, Custom Functions, Fill Series, Flash Fill, Text-to-Columns, Remove Duplicates, Subtotals, Data Validation, Conditional Formatting, Merge Cells, Freeze Panes, Pivot Tables, Goal Seek, 1-Variable Data Tables, Scenarios, 6 Chart types, Track Changes, Formula Auditing, PDF & CSV/TSV I/O, and Sheet Protection.
+
+3. **🎞️ MonoSlides (`.moslide`)**
+   - Multi-aspect presentation deck builder with 6 Themes, Slide Master, 18 element types (Text, Shapes, Arrows, Stars, Callouts, Tables, Charts, SmartArt, WordArt, Equations, 3D Wireframe, Audio/Video/Images), Transitions (Morph, Fade, Wipe, Split, Zoom), Object Animations, Presenter Timer & Rehearsal Coach, Slide Recording, Custom Shows, Vector PDF Handouts, PNG Archive, and local MP4 video export.
+
+4. **📓 MonoNotes (`.monote`)**
+   - Hierarchical Section Groups, Sections, Pages & Subpages, Ink/Pencil/Highlighter Drawing with Shape Recognition, Audio Memos, Document Scan Enhancement, PDF Printout Import, Inline Math Solver (`=expr`), `[[WikiLinks]]`, Page Templates, Version History, Recycle Bin, Offline Glossary Translation, Export to MonoDocs/PDF/Markdown, and Section Password Lock.
+
+5. **📰 MonoPublish (`.mopub.zip`)**
+   - Interactive 2D Desktop Publishing Canvas with 19 Print Templates, Rulers/Gridlines/Bleed Guides, CMYK Soft-Proof Preview, Linked Text Flow across chained boxes, Preflight Checker, Offline Spellcheck, Master Pages, Color/Font Schemes, Mail Merge from CSV/MonoSheet/MonoData, Vector PDF with Commercial Crop & Registration Marks, PNG ZIP, and Password Lock.
+
+6. **🗄️ MonoData (`.db`)**
+   - Multi-database local SQLite studio with Navigation Pane, 5 Relational Templates (Inventory, CRM, Orders, Library, Projects), Datasheet with Filter/Sort/Validation/Calculated Fields/Attachments, Table Designer, Interactive ER Relationship Diagram, Visual Query Builder + Parameterized SQL Console, Forms & Subforms, Grouped Summary Reports + PDF/Print, Macros, User Roles, Compact & Repair, Split FE/BE ZIP, Backup/Restore, and Password Lock.
 
 ---
 

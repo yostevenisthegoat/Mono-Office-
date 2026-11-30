@@ -30,8 +30,8 @@ import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Calculate
-import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -106,7 +106,6 @@ fun DashboardScreen(
     onToggleGridView: () -> Unit,
     onCreateNew: (MonoDocumentType, String) -> Unit,
     onOpenDocument: (DocumentMetadata) -> Unit,
-    onOpenPdfPicker: () -> Unit,
     onImportFile: () -> Unit,
     onOpenTool: (String) -> Unit,
     onToggleStar: (DocumentMetadata) -> Unit,
@@ -295,7 +294,7 @@ fun DashboardScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     QuickCreateCard(
-                        title = "Document",
+                        title = "MonoDocs",
                         subtitle = ".modoc",
                         icon = Icons.Outlined.Description,
                         accent = colors.writerAccent,
@@ -305,7 +304,7 @@ fun DashboardScreen(
                 }
                 item {
                     QuickCreateCard(
-                        title = "Spreadsheet",
+                        title = "MonoSheet",
                         subtitle = ".mosheet",
                         icon = Icons.Outlined.TableChart,
                         accent = colors.sheetsAccent,
@@ -315,7 +314,7 @@ fun DashboardScreen(
                 }
                 item {
                     QuickCreateCard(
-                        title = "Presentation",
+                        title = "MonoSlides",
                         subtitle = ".moslide",
                         icon = Icons.Outlined.Slideshow,
                         accent = colors.slidesAccent,
@@ -325,7 +324,7 @@ fun DashboardScreen(
                 }
                 item {
                     QuickCreateCard(
-                        title = "Notebook",
+                        title = "MonoNotes",
                         subtitle = ".monote",
                         icon = Icons.Outlined.EditNote,
                         accent = colors.notebookAccent,
@@ -335,42 +334,32 @@ fun DashboardScreen(
                 }
                 item {
                     QuickCreateCard(
-                        title = "Open PDF",
-                        subtitle = "Viewer",
-                        icon = Icons.Outlined.PictureAsPdf,
-                        accent = colors.pdfAccent,
-                        testTag = "quick_open_pdf",
-                        onClick = onOpenPdfPicker
+                        title = "MonoPublish",
+                        subtitle = "Print Studio",
+                        icon = Icons.Outlined.Newspaper,
+                        accent = colors.publishAccent,
+                        testTag = "quick_open_publish",
+                        onClick = { onOpenTool("publish") }
+                    )
+                }
+                item {
+                    QuickCreateCard(
+                        title = "MonoData",
+                        subtitle = "SQLite Studio",
+                        icon = Icons.Outlined.Storage,
+                        accent = colors.dataAccent,
+                        testTag = "quick_open_data",
+                        onClick = { onOpenTool("data") }
                     )
                 }
                 item {
                     QuickCreateCard(
                         title = "Import",
-                        subtitle = "ODT/DOCX/CSV",
+                        subtitle = "DOCX/ODT/CSV",
                         icon = Icons.Outlined.FileOpen,
                         accent = colors.accent,
                         testTag = "quick_import_file",
                         onClick = onImportFile
-                    )
-                }
-                item {
-                    QuickCreateCard(
-                        title = "Mono Tasks",
-                        subtitle = "Checklist",
-                        icon = Icons.Outlined.CheckBox,
-                        accent = colors.tasksAccent,
-                        testTag = "quick_open_tasks",
-                        onClick = { onOpenTool("tasks") }
-                    )
-                }
-                item {
-                    QuickCreateCard(
-                        title = "Mono Math",
-                        subtitle = "Calc & Graph",
-                        icon = Icons.Outlined.Calculate,
-                        accent = colors.mathAccent,
-                        testTag = "quick_open_math",
-                        onClick = { onOpenTool("math") }
                     )
                 }
             }
@@ -414,12 +403,12 @@ fun DashboardScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "MonoOffice v1.1 Studio",
+                            text = "MonoOffice v3.0 Studio",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = Color(0xFFF5F7FA)
                         )
                         Text(
-                            text = "${state.storageOverview.documentCount} local document(s) • 20 offline apps",
+                            text = "${state.storageOverview.documentCount} local document(s) • 6 offline core apps",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFD0D5E0)
                         )
@@ -454,9 +443,9 @@ fun DashboardScreen(
                     subtitle = when (activeFilter) {
                         DashboardFilter.STARRED -> "Star important files to keep them pinned here offline."
                         DashboardFilter.TRASH -> "Deleted documents stay here until permanently removed."
-                        else -> "Create a Writer document, Sheet, Slide deck, or Notebook stored 100% on your device."
+                        else -> "Create a MonoDocs file, MonoSheet workbook, MonoSlides deck, or MonoNotes notebook 100% offline."
                     },
-                    actionLabel = if (activeFilter == DashboardFilter.HOME || activeFilter == DashboardFilter.RECENT) "New Writer Document" else null,
+                    actionLabel = if (activeFilter == DashboardFilter.HOME || activeFilter == DashboardFilter.RECENT) "New MonoDocs" else null,
                     onAction = if (activeFilter == DashboardFilter.HOME || activeFilter == DashboardFilter.RECENT) {
                         { createDialogType = MonoDocumentType.WRITER }
                     } else null,

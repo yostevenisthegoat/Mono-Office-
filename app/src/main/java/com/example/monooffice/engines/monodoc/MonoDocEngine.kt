@@ -33,7 +33,9 @@ data class ActiveFormatState(
     val fontFamily: DocFontFamily = DocFontFamily.INTER,
     val fontSizeSp: Float = 15f,
     val textColorHex: String? = null,
-    val highlightHex: String? = null
+    val highlightHex: String? = null,
+    val letterSpacingSp: Float = 0f,
+    val effect: TextEffectType = TextEffectType.NONE
 )
 
 data class DocStats(
@@ -97,7 +99,9 @@ class MonoDocEngine {
         var pageBreaks = 0
         for (block in doc.blocks) {
             when (block.kind) {
-                DocBlockKind.PARAGRAPH -> {
+                DocBlockKind.PARAGRAPH, DocBlockKind.DROP_CAP, DocBlockKind.TEXT_BOX,
+                DocBlockKind.WORDART, DocBlockKind.COVER_PAGE, DocBlockKind.EQUATION,
+                DocBlockKind.DIAGRAM, DocBlockKind.HYPERLINK, DocBlockKind.CONTENT_CONTROL -> {
                     paras++
                     chars += block.text.length
                     val trimmed = block.text.trim()
@@ -122,7 +126,11 @@ class MonoDocEngine {
                         words += block.imageCaption.trim().split(Regex("\\s+")).size
                     }
                 }
-                DocBlockKind.PAGE_BREAK -> pageBreaks++
+                DocBlockKind.SHAPE, DocBlockKind.CHART -> {
+                    paras++
+                    chars += block.text.length
+                }
+                DocBlockKind.PAGE_BREAK, DocBlockKind.SECTION_BREAK -> pageBreaks++
                 DocBlockKind.DIVIDER -> Unit
             }
         }
@@ -211,7 +219,9 @@ class MonoDocEngine {
                     fontFamily = activeFormat.fontFamily,
                     fontSizeSp = activeFormat.fontSizeSp,
                     textColorHex = activeFormat.textColorHex,
-                    highlightHex = activeFormat.highlightHex
+                    highlightHex = activeFormat.highlightHex,
+                    letterSpacingSp = activeFormat.letterSpacingSp,
+                    effect = activeFormat.effect
                 )
             )
         }
@@ -281,7 +291,9 @@ class MonoDocEngine {
             fontFamily == other.fontFamily &&
             fontSizeSp == other.fontSizeSp &&
             textColorHex == other.textColorHex &&
-            highlightHex == other.highlightHex
+            highlightHex == other.highlightHex &&
+            letterSpacingSp == other.letterSpacingSp &&
+            effect == other.effect
 
     fun findMatches(doc: MonoDocDocument, query: String, useRegex: Boolean): List<FindResult> {
         if (query.isEmpty()) return emptyList()
@@ -344,10 +356,15 @@ class MonoDocEngine {
         var listCounter = 1
         for (block in doc.blocks) {
             when (block.kind) {
-                DocBlockKind.PARAGRAPH -> {
+                DocBlockKind.PARAGRAPH, DocBlockKind.DROP_CAP -> {
                     val prefix = when (block.listStyle) {
                         ListStyleType.BULLET -> "• "
                         ListStyleType.NUMBERED -> "${listCounter++}. "
+                        ListStyleType.MULTILEVEL -> when (block.indentLevel) {
+                            0 -> "${listCounter++}. "
+                            1 -> "a. "
+                            else -> "i. "
+                        }
                         ListStyleType.NONE -> {
                             listCounter = 1
                             ""
@@ -366,6 +383,10 @@ class MonoDocEngine {
                 }
                 DocBlockKind.DIVIDER -> sb.append("---\n")
                 DocBlockKind.PAGE_BREAK -> sb.append("\n=== Page Break ===\n\n")
+                DocBlockKind.SECTION_BREAK -> sb.append("\n=== Section Break ===\n\n")
+                DocBlockKind.HYPERLINK -> sb.append("${block.text} (${block.hyperlinkUrl})\n")
+                DocBlockKind.CONTENT_CONTROL -> sb.append("[${block.controlType.label}: ${block.text} = ${block.controlValue}]\n")
+                else -> if (block.text.isNotBlank()) sb.append(block.text).append('\n')
             }
         }
         if (doc.footnotes.isNotEmpty()) {
@@ -384,7 +405,7 @@ class MonoDocEngine {
         var num = 1
         for (block in doc.blocks) {
             when (block.kind) {
-                DocBlockKind.PARAGRAPH -> {
+                DocBlockKind.PARAGRAPH, DocBlockKind.DROP_CAP -> {
                     val line = when (block.styleType) {
                         ParagraphStyleType.HEADING_1 -> "# ${block.text}"
                         ParagraphStyleType.HEADING_2 -> "## ${block.text}"
@@ -394,6 +415,7 @@ class MonoDocEngine {
                         ParagraphStyleType.BODY -> when (block.listStyle) {
                             ListStyleType.BULLET -> "- ${block.text}"
                             ListStyleType.NUMBERED -> "${num++}. ${block.text}"
+                            ListStyleType.MULTILEVEL -> "${"  ".repeat(block.indentLevel)}${num++}. ${block.text}"
                             ListStyleType.NONE -> {
                                 num = 1
                                 block.text
@@ -417,7 +439,10 @@ class MonoDocEngine {
                     sb.append("![").append(alt).append("](").append(path).append(")\n\n")
                 }
                 DocBlockKind.DIVIDER -> sb.append("---\n\n")
-                DocBlockKind.PAGE_BREAK -> sb.append("\n---\n\n")
+                DocBlockKind.PAGE_BREAK, DocBlockKind.SECTION_BREAK -> sb.append("\n---\n\n")
+                DocBlockKind.HYPERLINK -> sb.append("[${block.text}](${block.hyperlinkUrl})\n\n")
+                DocBlockKind.EQUATION -> sb.append("$$\n${block.text}\n$$\n\n")
+                else -> if (block.text.isNotBlank()) sb.append(block.text).append("\n\n")
             }
         }
         if (doc.footnotes.isNotEmpty()) {
@@ -443,7 +468,7 @@ class MonoDocEngine {
         val metaXml = """
             <?xml version="1.0" encoding="UTF-8"?>
             <office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" office:version="1.2">
-              <office:meta><dc:title>${escapeXml(doc.title)}</dc:title><dc:creator>MonoOffice</dc:creator></office:meta>
+              <office:meta><dc:title>${escapeXml(doc.title)}</dc:title><dc:creator>${escapeXml(doc.properties.author)}</dc:creator></office:meta>
             </office:document-meta>
         """.trimIndent()
         val bodyXml = buildString {
@@ -452,7 +477,7 @@ class MonoDocEngine {
             append("<office:body><office:text>")
             for (block in doc.blocks) {
                 when (block.kind) {
-                    DocBlockKind.PARAGRAPH -> {
+                    DocBlockKind.PARAGRAPH, DocBlockKind.DROP_CAP -> {
                         when (block.styleType) {
                             ParagraphStyleType.HEADING_1 -> append("<text:h text:outline-level=\"1\">${escapeXml(block.text)}</text:h>")
                             ParagraphStyleType.HEADING_2 -> append("<text:h text:outline-level=\"2\">${escapeXml(block.text)}</text:h>")
@@ -476,7 +501,8 @@ class MonoDocEngine {
                         append("<text:p>[${escapeXml(label)}]</text:p>")
                     }
                     DocBlockKind.DIVIDER -> append("<text:p>---</text:p>")
-                    DocBlockKind.PAGE_BREAK -> append("<text:p/>")
+                    DocBlockKind.PAGE_BREAK, DocBlockKind.SECTION_BREAK -> append("<text:p/>")
+                    else -> append("<text:p>${escapeXml(block.text)}</text:p>")
                 }
             }
             if (doc.footnotes.isNotEmpty()) {
@@ -544,13 +570,22 @@ class MonoDocEngine {
         }
 
         fun drawHeaderFooter(c: Canvas, num: Int) {
+            if (doc.pageBorderEnabled) {
+                val bPaint = Paint().apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.5f
+                    color = runCatching { android.graphics.Color.parseColor(doc.pageBorderColorHex) }
+                        .getOrDefault(android.graphics.Color.DKGRAY)
+                }
+                c.drawRect(margin * 0.65f, margin * 0.65f, pageWidth - margin * 0.65f, pageHeight - margin * 0.65f, bPaint)
+            }
             drawWatermark(c)
             val hfPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.DKGRAY
                 textSize = 9f
             }
             if (doc.headerText.isNotBlank()) {
-                c.drawText(doc.headerText, margin, margin * 0.6f, hfPaint)
+                c.drawText(doc.headerText, margin, margin * 0.55f, hfPaint)
             }
             val footer = buildString {
                 if (doc.footerText.isNotBlank()) append(doc.footerText)
@@ -560,7 +595,7 @@ class MonoDocEngine {
                 }
             }
             if (footer.isNotBlank()) {
-                c.drawText(footer, margin, pageHeight - margin * 0.45f, hfPaint)
+                c.drawText(footer, margin, pageHeight - margin * 0.42f, hfPaint)
             }
         }
 
@@ -578,7 +613,7 @@ class MonoDocEngine {
         var listNum = 1
         for (block in doc.blocks) {
             when (block.kind) {
-                DocBlockKind.PAGE_BREAK -> nextPage()
+                DocBlockKind.PAGE_BREAK, DocBlockKind.SECTION_BREAK -> nextPage()
                 DocBlockKind.DIVIDER -> {
                     if (y + 16f > maxY) nextPage()
                     val p = Paint().apply {
@@ -646,10 +681,63 @@ class MonoDocEngine {
                     }
                     y += 10f
                 }
-                DocBlockKind.PARAGRAPH -> {
+                DocBlockKind.COVER_PAGE -> {
+                    val boxH = 150f
+                    if (y + boxH > maxY && y > margin) nextPage()
+                    val fillP = Paint().apply {
+                        color = runCatching { android.graphics.Color.parseColor(block.accentHex) }
+                            .getOrDefault(android.graphics.Color.rgb(45, 85, 229))
+                    }
+                    canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + boxH), 8f, 8f, fillP)
+                    val titleP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = android.graphics.Color.WHITE
+                        textSize = 22f
+                        typeface = Typeface.DEFAULT_BOLD
+                    }
+                    canvas.drawText(block.text.ifBlank { doc.title }.take(40), margin + 20f, y + 72f, titleP)
+                    val subP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = android.graphics.Color.argb(220, 255, 255, 255)
+                        textSize = 11f
+                    }
+                    canvas.drawText("${doc.properties.author} • ${doc.documentThemeName}", margin + 20f, y + 102f, subP)
+                    y += boxH + 14f
+                }
+                DocBlockKind.TEXT_BOX, DocBlockKind.WORDART, DocBlockKind.SHAPE,
+                DocBlockKind.EQUATION, DocBlockKind.DIAGRAM, DocBlockKind.CHART,
+                DocBlockKind.HYPERLINK, DocBlockKind.CONTENT_CONTROL -> {
+                    val boxH = if (block.kind == DocBlockKind.CHART) 90f else 42f
+                    if (y + boxH > maxY && y > margin) nextPage()
+                    val strokeP = Paint().apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 1.2f
+                        color = runCatching { android.graphics.Color.parseColor(block.accentHex) }
+                            .getOrDefault(android.graphics.Color.DKGRAY)
+                    }
+                    canvas.drawRoundRect(RectF(margin, y, pageWidth - margin, y + boxH), 6f, 6f, strokeP)
+                    val label = when (block.kind) {
+                        DocBlockKind.WORDART -> "WORDART: ${block.text}"
+                        DocBlockKind.EQUATION -> "f(x): ${block.text}"
+                        DocBlockKind.HYPERLINK -> "${block.text} (${block.hyperlinkUrl})"
+                        DocBlockKind.CONTENT_CONTROL -> "[${block.controlType.label}] ${block.text}: ${block.controlValue}"
+                        DocBlockKind.CHART -> "Chart (${block.text}): " + block.chartLabels.zip(block.chartValues).joinToString { "${it.first}=${it.second}" }
+                        else -> "${block.kind.name}: ${block.text}"
+                    }
+                    val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = android.graphics.Color.BLACK
+                        textSize = 10.5f
+                    }
+                    canvas.drawText(label.take(72), margin + 10f, y + 24f, tp)
+                    y += boxH + 8f
+                }
+                DocBlockKind.PARAGRAPH, DocBlockKind.DROP_CAP -> {
                     val prefix = when (block.listStyle) {
                         ListStyleType.BULLET -> "•  "
                         ListStyleType.NUMBERED -> "${listNum++}.  "
+                        ListStyleType.MULTILEVEL -> when (block.indentLevel) {
+                            0 -> "${listNum++}.  "
+                            1 -> "a.  "
+                            else -> "i.  "
+                        }
                         ListStyleType.NONE -> {
                             listNum = 1
                             ""
@@ -684,11 +772,12 @@ class MonoDocEngine {
                     if (y + layout.height > maxY && y > margin) {
                         nextPage()
                     }
+                    y += block.spaceBeforePt * 0.6f
                     canvas.save()
                     canvas.translate(margin + block.indentLevel * 14f, y)
                     layout.draw(canvas)
                     canvas.restore()
-                    y += layout.height + 8f
+                    y += layout.height + block.spaceAfterPt + 4f
                 }
             }
         }
@@ -994,6 +1083,82 @@ class MonoDocEngine {
             current = rejectRevision(current, rev.id)
         }
         return current
+    }
+
+    fun exportToDocx(doc: MonoDocDocument, output: OutputStream) = MonoDocCodecs.exportToDocx(doc, output)
+
+    fun exportToRtf(doc: MonoDocDocument): String = MonoDocCodecs.exportToRtf(doc)
+
+    fun importFromRtf(title: String, bytes: ByteArray): MonoDocDocument = MonoDocCodecs.importFromRtf(title, bytes)
+
+    fun importFromLegacyDoc(title: String, bytes: ByteArray): MonoDocDocument = MonoDocCodecs.importFromLegacyDoc(title, bytes)
+
+    fun compareDocuments(base: MonoDocDocument, other: MonoDocDocument): List<DocumentDiffEntry> =
+        MonoDocCodecs.compareDocuments(base, other)
+
+    fun generateBibliographyBlocks(doc: MonoDocDocument): List<DocBlock> =
+        MonoDocCodecs.generateBibliographyBlocks(doc)
+
+    fun generateIndexBlocks(doc: MonoDocDocument): List<DocBlock> =
+        MonoDocCodecs.generateIndexBlocks(doc)
+
+    fun convertCase(text: String, mode: String): String = when (mode.uppercase()) {
+        "UPPER" -> text.uppercase()
+        "LOWER" -> text.lowercase()
+        "TITLE" -> text.split(Regex("\\s+")).joinToString(" ") { w ->
+            w.lowercase().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        }
+        else -> text.lowercase().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+    }
+
+    fun applyDocumentTemplate(doc: MonoDocDocument, templateName: String): MonoDocDocument {
+        val blocks = when (templateName) {
+            "Business Report" -> listOf(
+                DocBlock(kind = DocBlockKind.COVER_PAGE, text = doc.title, accentHex = "#2D55E5"),
+                DocBlock(text = "Executive Summary", styleType = ParagraphStyleType.HEADING_1),
+                DocBlock(text = "Summarize key metrics, goals, and operational milestones here."),
+                DocBlock(text = "Key Findings", styleType = ParagraphStyleType.HEADING_2),
+                DocBlock(text = "Revenue growth increased by 18% quarter-over-quarter.", listStyle = ListStyleType.BULLET),
+                DocBlock(kind = DocBlockKind.CHART, text = "Quarterly Trend", chartLabels = listOf("Q1", "Q2", "Q3", "Q4"), chartValues = listOf(42f, 58f, 71f, 89f))
+            )
+            "Modern Resume" -> listOf(
+                DocBlock(text = "Alex Rivera", styleType = ParagraphStyleType.HEADING_1, alignment = DocAlignment.CENTER),
+                DocBlock(text = "Senior Software Engineer • Local Portfolio", alignment = DocAlignment.CENTER),
+                DocBlock(kind = DocBlockKind.DIVIDER),
+                DocBlock(text = "Experience", styleType = ParagraphStyleType.HEADING_2),
+                DocBlock(text = "Lead Android Architect (2022–Present)", styleType = ParagraphStyleType.HEADING_3),
+                DocBlock(text = "Designed offline-first Jetpack Compose apps and local SQLite engines.", listStyle = ListStyleType.BULLET),
+                DocBlock(text = "Education & Skills", styleType = ParagraphStyleType.HEADING_2),
+                DocBlock(text = "Kotlin, Jetpack Compose, SQLite, Accessibility, Systems Design")
+            )
+            "Formal Letter" -> listOf(
+                DocBlock(text = "{{Date}}", alignment = DocAlignment.RIGHT),
+                DocBlock(text = "Dear {{Name}},", styleType = ParagraphStyleType.HEADING_3),
+                DocBlock(text = "Thank you for partnering with us on {{Organization}} initiatives. Please find the local summary enclosed."),
+                DocBlock(text = "Sincerely,\nMonoOffice Author")
+            )
+            else -> listOf(
+                DocBlock(text = doc.title, styleType = ParagraphStyleType.HEADING_1),
+                DocBlock(text = "Section 1: Overview", styleType = ParagraphStyleType.HEADING_2),
+                DocBlock(text = "Begin drafting your structured document here.")
+            )
+        }
+        return doc.copy(blocks = blocks)
+    }
+
+    fun generateLabelsOrEnvelopeBlocks(mode: String, recipient: String, sender: String): List<DocBlock> {
+        return if (mode == "ENVELOPE") {
+            listOf(
+                DocBlock(kind = DocBlockKind.TEXT_BOX, text = "FROM:\n$sender", alignment = DocAlignment.LEFT, accentHex = "#475569"),
+                DocBlock(kind = DocBlockKind.TEXT_BOX, text = "TO:\n$recipient", alignment = DocAlignment.CENTER, accentHex = "#2D55E5")
+            )
+        } else {
+            val rows = listOf(
+                listOf(recipient, recipient),
+                listOf(recipient, recipient)
+            )
+            listOf(DocBlock(kind = DocBlockKind.TABLE, tableRows = rows, tableHasHeader = false))
+        }
     }
 
     private fun escapeXml(input: String): String = input

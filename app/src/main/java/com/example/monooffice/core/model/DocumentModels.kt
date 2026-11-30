@@ -11,25 +11,25 @@ enum class MonoDocumentType(
     WRITER(
         extension = "modoc",
         mimeType = "application/vnd.monooffice.doc",
-        displayName = "Mono Writer",
+        displayName = "MonoDocs",
         shortBadge = "DOC"
     ),
     SHEETS(
         extension = "mosheet",
         mimeType = "application/vnd.monooffice.sheet",
-        displayName = "Mono Sheets",
+        displayName = "MonoSheet",
         shortBadge = "SHEET"
     ),
     SLIDES(
         extension = "moslide",
         mimeType = "application/vnd.monooffice.slide",
-        displayName = "Mono Slides",
+        displayName = "MonoSlides",
         shortBadge = "SLIDE"
     ),
     NOTEBOOK(
         extension = "monote",
         mimeType = "application/vnd.monooffice.note",
-        displayName = "Mono Notebook",
+        displayName = "MonoNotes",
         shortBadge = "NOTE"
     );
 
@@ -48,7 +48,7 @@ data class PackageManifest(
     val createdAt: Long,
     val updatedAt: Long,
     val contentSha256: String,
-    val appVersion: String = "2.0.0"
+    val appVersion: String = "3.0.0"
 )
 
 data class DocumentMetadata(
