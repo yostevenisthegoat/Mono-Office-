@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">MonoOffice</string>
+    <string name="tagline">Your office. Your device. Your data.</string>
+    <string name="action_new_document">New Document</string>
+    <string name="action_new_spreadsheet">New Spreadsheet</string>
+    <string name="action_new_presentation">New Presentation</string>
+    <string name="action_new_notebook">New Notebook</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_recent">Recent</string>
+    <string name="nav_starred">Starred</string>
+    <string name="nav_files">My Files</string>
+    <string name="nav_trash">Trash</string>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_settings">Settings</string>
+</resources>

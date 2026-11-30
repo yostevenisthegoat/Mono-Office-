@@ -1,0 +1,157 @@
+name: Build & Release MonoOffice APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build APK & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Verify Java Version
+        run: java -version
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Create Temporary Debug Keystore
+        run: |
+          rm -f debug.keystore
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Extract App Metadata & Version
+        run: |
+          RAW_NAME=$(grep -oE '<string name="app_name">[^<]+</string>' app/src/main/res/values/strings.xml | sed -E 's/<[^>]+>//g' | head -n 1 || true)
+          if [ -z "$RAW_NAME" ]; then
+            RAW_NAME=$(grep -E 'rootProject\.name\s*=' settings.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1 || true)
+          fi
+          APP_NAME=$(echo "${RAW_NAME:-MonoOffice}" | tr -cd '[:alnum:]_-')
+          if [ -z "$APP_NAME" ]; then
+            APP_NAME="MonoOffice"
+          fi
+
+          APP_VERSION=$(grep -E 'versionName\s*=' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1 || true)
+          if [ -z "$APP_VERSION" ]; then
+            APP_VERSION="0.1.0"
+          fi
+
+          APK_NAME="${APP_NAME}-v${APP_VERSION}.apk"
+          echo "APP_NAME=${APP_NAME}" >> "$GITHUB_ENV"
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          echo "Detected: ${APP_NAME} v${APP_VERSION} -> ${APK_NAME}"
+
+      - name: Build Debug APK
+        run: gradle :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Rename Output APK
+        run: |
+          BUILT_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          if [ -z "$BUILT_APK" ] || [ ! -f "$BUILT_APK" ]; then
+            echo "Error: Built APK not found under app/build/outputs/apk/debug"
+            exit 1
+          fi
+          cp "$BUILT_APK" "${APK_NAME}"
+          rm -f debug.keystore
+          ls -lh "${APK_NAME}"
+
+      - name: Generate Categorized Release Notes
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          if [ -n "$PREV_TAG" ]; then
+            COMMITS=$(git log "${PREV_TAG}..HEAD" --pretty=format:"%s (%h)" --no-merges)
+          else
+            COMMITS=$(git log -n 20 --pretty=format:"%s (%h)" --no-merges)
+          fi
+
+          FEATURES=""
+          IMPROVEMENTS=""
+          FIXES=""
+
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            lower=$(echo "$line" | tr '[:upper:]' '[:lower:]')
+            if echo "$lower" | grep -qE '^(fix|bug|hotfix)|(\bfix\b|\bbug\b|\bcrash\b|\bresolve\b|\bpatch\b|\bstability\b)'; then
+              FIXES="${FIXES}- ${line}"$'\n'
+            elif echo "$lower" | grep -qE '^(feat|feature)|(\badd\b|\bnew\b|\bfeature\b|\bimplement\b|\bcreate\b|\blaunch\b)'; then
+              FEATURES="${FEATURES}- ${line}"$'\n'
+            else
+              IMPROVEMENTS="${IMPROVEMENTS}- ${line}"$'\n'
+            fi
+          done <<< "$COMMITS"
+
+          {
+            echo "[![Open Source](https://img.shields.io/badge/Open_Source-Apache_2.0-blue.svg)](https://github.com/${{ github.repository }})"
+            echo ""
+            echo "### ✨ What's New / New Features"
+            if [ -n "$FEATURES" ]; then
+              printf "%s" "$FEATURES"
+            else
+              echo "- Core release build for ${APP_NAME} v${APP_VERSION}"
+            fi
+            echo ""
+            echo "### ⚡ Improvements & Performance"
+            if [ -n "$IMPROVEMENTS" ]; then
+              printf "%s" "$IMPROVEMENTS"
+            else
+              echo "- Build pipeline and local-first stability updates"
+            fi
+            echo ""
+            echo "### 🐛 Bug Fixes & Stability"
+            if [ -n "$FIXES" ]; then
+              printf "%s" "$FIXES"
+            else
+              echo "- General stability verification"
+            fi
+            echo ""
+            echo "---"
+            echo "**Commit:** \`${{ github.sha }}\` | **Build:** #${{ github.run_number }} | **100% Local & Offline-First**"
+          } > release_notes.md
+
+          cat release_notes.md
+
+      - name: Upload APK Artifact Backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-v${{ env.APP_VERSION }}
+          path: ${{ env.APK_NAME }}
+
+      - name: Publish Public GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${APP_VERSION}-build-${{ github.run_number }}"
+          TITLE="${APP_NAME} v${APP_VERSION} (Build #${{ github.run_number }})"
+          gh release create "$TAG" "${APK_NAME}" \
+            --title "$TITLE" \
+            --notes-file release_notes.md \
+            --target "${{ github.sha }}" \
+            --latest

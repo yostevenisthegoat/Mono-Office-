@@ -1,0 +1,6 @@
+{
+  "name": "MonoOffice",
+  "description": "100% local, offline-first, open-source office productivity suite for Android featuring Mono Writer, Mono Sheets, Mono Slides, Mono PDF, Mono Notebook, Mono Tasks, Mono Math, and Mono Files.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

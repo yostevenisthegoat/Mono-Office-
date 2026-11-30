@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="mono_documents" path="mono_documents/" />
+    <files-path name="mono_exports" path="mono_exports/" />
+    <cache-path name="mono_cache" path="." />
+</paths>

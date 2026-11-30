@@ -1,0 +1,239 @@
+package com.example.monooffice.core.designsystem
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun MonoSurfaceCard(
+    modifier: Modifier = Modifier,
+    elevated: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    borderColor: Color? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = LocalMonoColors.current
+    val bg = if (elevated) colors.elevatedSurface else colors.surface
+    val shape = RoundedCornerShape(8.dp)
+    Surface(
+        modifier = modifier
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = shape,
+        color = bg,
+        border = BorderStroke(1.dp, borderColor ?: colors.border)
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+fun MonoLogoMark(
+    modifier: Modifier = Modifier,
+    size: Dp = 28.dp
+) {
+    val colors = LocalMonoColors.current
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.elevatedSurface)
+            .border(1.dp, colors.borderStrong, RoundedCornerShape(6.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "M",
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontFamily = MonoDisplayFont
+            ),
+            color = colors.primaryText
+        )
+    }
+}
+
+@Composable
+fun MonoTagChip(
+    label: String,
+    accent: Color? = null,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalMonoColors.current
+    val fg = accent ?: colors.secondaryText
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(fg.copy(alpha = 0.12f))
+            .border(1.dp, fg.copy(alpha = 0.28f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun MonoOfflineBadge(modifier: Modifier = Modifier) {
+    val colors = LocalMonoColors.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(colors.elevatedSurface)
+            .border(1.dp, colors.border, RoundedCornerShape(4.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .semantics { contentDescription = "100 percent local offline storage mode" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Lock,
+            contentDescription = null,
+            tint = colors.success,
+            modifier = Modifier.size(12.dp)
+        )
+        Text(
+            text = "LOCAL ONLY",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.secondaryText
+        )
+    }
+}
+
+@Composable
+fun MonoToolbarToggle(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String? = null
+) {
+    val colors = LocalMonoColors.current
+    val bg = if (selected) colors.accentSubtle else Color.Transparent
+    val fg = if (selected) colors.accent else colors.primaryText
+    val borderColor = if (selected) colors.accent.copy(alpha = 0.45f) else Color.Transparent
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = fg,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+fun MonoEmptyState(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    actionTestTag: String = "empty_state_action"
+) {
+    val colors = LocalMonoColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.elevatedSurface)
+                .border(1.dp, colors.border, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.secondaryText,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.primaryText,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.secondaryText,
+            textAlign = TextAlign.Center
+        )
+        if (actionLabel != null && onAction != null) {
+            Spacer(modifier = Modifier.height(18.dp))
+            Button(
+                onClick = onAction,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag(actionTestTag),
+                shape = RoundedCornerShape(6.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent
+                )
+            ) {
+                Text(text = actionLabel, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
