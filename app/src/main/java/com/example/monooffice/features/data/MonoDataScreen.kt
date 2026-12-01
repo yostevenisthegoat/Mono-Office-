@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,8 +86,10 @@ import com.example.monooffice.core.model.DocumentMetadata
 import com.example.monooffice.core.model.MonoDocumentType
 import com.example.monooffice.core.printing.MonoPrintHelper
 import com.example.monooffice.core.security.MonoSecurityHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -172,27 +177,41 @@ fun MonoDataScreen(
         refreshDb()
     }
 
-    // SAF Launchers
+    // SAF Launchers (offloaded to Dispatchers.IO)
     val exportCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         val res = datasheetResult
         if (uri != null && res != null && res.columns.isNotEmpty()) {
-            val csv = buildString {
-                appendLine(res.columns.joinToString(",") { MonoDataEngine.escapeCsv(it) })
-                res.rows.forEach { r -> appendLine(r.joinToString(",") { MonoDataEngine.escapeCsv(it) }) }
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    val csv = buildString {
+                        appendLine(res.columns.joinToString(",") { MonoDataEngine.escapeCsv(it) })
+                        res.rows.forEach { r -> appendLine(r.joinToString(",") { MonoDataEngine.escapeCsv(it) }) }
+                    }
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)); true } ?: false
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) {
+                    statusMsg = if (ok) "Exported ${res.rows.size} row(s) to CSV." else "CSV export failed."
+                }
             }
-            val ok = context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)); true } ?: false
-            statusMsg = if (ok) "Exported ${res.rows.size} row(s) to CSV." else "CSV export failed."
         }
     }
 
     val importCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && canEdit) {
-            val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-            if (text != null) {
-                val targetName = "imported_${System.currentTimeMillis() % 1000}"
-                MonoDataEngine.importCsvIntoTable(currentDbFile, targetName, text)
-                    .onSuccess { count -> statusMsg = "Imported $count rows into $targetName."; refreshDb(targetName) }
-                    .onFailure { errorMsg = it.message }
+            scope.launch(Dispatchers.IO) {
+                val res = runCatching {
+                    val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                        ?: error("Unable to read CSV file")
+                    val targetName = "imported_${System.currentTimeMillis() % 1000}"
+                    targetName to MonoDataEngine.importCsvIntoTable(currentDbFile, targetName, text)
+                }
+                withContext(Dispatchers.Main) {
+                    res.onSuccess { (targetName, importResult) ->
+                        importResult
+                            .onSuccess { count -> statusMsg = "Imported $count rows into $targetName."; refreshDb(targetName) }
+                            .onFailure { errorMsg = it.message }
+                    }.onFailure { errorMsg = it.message }
+                }
             }
         }
     }
@@ -200,46 +219,79 @@ fun MonoDataScreen(
     val exportReportPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val pair = pendingReportExport
         if (uri != null && pair != null) {
-            val ok = context.contentResolver.openOutputStream(uri)?.use { out ->
-                MonoDataEngine.exportReportPdf(pair.first, pair.second, out)
-            } ?: false
-            statusMsg = if (ok) "Exported grouped PDF report." else "PDF export failed."
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        MonoDataEngine.exportReportPdf(pair.first, pair.second, out)
+                    } ?: false
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) {
+                    statusMsg = if (ok) "Exported grouped PDF report." else "PDF export failed."
+                }
+            }
         }
     }
 
     val backupDbLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) {
-            val ok = context.contentResolver.openOutputStream(uri)?.use { MonoDataEngine.exportRawDb(currentDbFile, it) } ?: false
-            statusMsg = if (ok) "Database backed up (.db)." else "Backup failed."
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { MonoDataEngine.exportRawDb(currentDbFile, it) } ?: false
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) {
+                    statusMsg = if (ok) "Database backed up (.db)." else "Backup failed."
+                }
+            }
         }
     }
 
     val restoreDbLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && isAdmin) {
-            val ok = context.contentResolver.openInputStream(uri)?.use { MonoDataEngine.restoreRawDb(currentDbFile, it) } ?: false
-            if (ok) {
-                refreshDb()
-                statusMsg = "Restored SQLite database."
-            } else {
-                errorMsg = "Invalid SQLite database file."
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { MonoDataEngine.restoreRawDb(currentDbFile, it) } ?: false
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) {
+                    if (ok) {
+                        refreshDb()
+                        statusMsg = "Restored SQLite database."
+                    } else {
+                        errorMsg = "Invalid SQLite database file."
+                    }
+                }
             }
         }
     }
 
     val exportSplitLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null && isAdmin) {
-            val ok = context.contentResolver.openOutputStream(uri)?.use { MonoDataEngine.exportSplitZip(context, currentDbName, it) } ?: false
-            statusMsg = if (ok) "Exported Front-End UI + Back-End DB (.zip)." else "Split export failed."
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { MonoDataEngine.exportSplitZip(context, currentDbName, it) } ?: false
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) {
+                    statusMsg = if (ok) "Exported Front-End UI + Back-End DB (.zip)." else "Split export failed."
+                }
+            }
         }
     }
 
     val attachPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val field = attachmentTargetField
         if (uri != null && field != null) {
-            val dir = File(context.filesDir, "monodata_attachments").apply { mkdirs() }
-            val dest = File(dir, "${UUID.randomUUID()}.jpg")
-            context.contentResolver.openInputStream(uri)?.use { input -> dest.outputStream().use { input.copyTo(it) } }
-            rowFormValues[field] = dest.absolutePath
+            scope.launch(Dispatchers.IO) {
+                val destPath = runCatching {
+                    val dir = File(context.filesDir, "monodata_attachments").apply { mkdirs() }
+                    val dest = File(dir, "${UUID.randomUUID()}.jpg")
+                    context.contentResolver.openInputStream(uri)?.use { input -> dest.outputStream().use { input.copyTo(it) } }
+                        ?: error("Unable to read image")
+                    dest.absolutePath
+                }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (destPath != null) rowFormValues[field] = destPath
+                    else errorMsg = "Attachment import failed."
+                }
+            }
         }
     }
 
@@ -420,7 +472,8 @@ fun MonoDataScreen(
                                     val cols = datasheetResult?.columns.orEmpty()
                                     val pkCol = cols.firstOrNull() ?: return@DatasheetPane
                                     val pkVal = row.firstOrNull() ?: return@DatasheetPane
-                                    MonoDataEngine.executeSql(currentDbFile, "DELETE FROM \"$tbl\" WHERE \"$pkCol\" = '$pkVal';")
+                                    val safePk = pkVal.replace("'", "''")
+                                    MonoDataEngine.executeSql(currentDbFile, "DELETE FROM \"$tbl\" WHERE \"$pkCol\" = '$safePk';")
                                         .onSuccess { statusMsg = "Deleted record."; refreshDb(tbl) }
                                         .onFailure { errorMsg = it.message }
                                 },
@@ -677,9 +730,9 @@ fun MonoDataScreen(
                                     .onFailure { errorMsg = it.message }
                             } else {
                                 val pkCol = schemaFields.firstOrNull { it.isPrimaryKey }?.name ?: datasheetResult?.columns?.firstOrNull() ?: "id"
-                                val pkVal = editingRowValues?.get(pkCol).orEmpty()
+                                val safePk = editingRowValues?.get(pkCol).orEmpty().replace("'", "''")
                                 val setSql = editable.joinToString(", ") { "\"${it.name}\" = '${validated[it.name].orEmpty().replace("'", "''")}'" }
-                                MonoDataEngine.executeSql(currentDbFile, "UPDATE \"$targetTable\" SET $setSql WHERE \"$pkCol\" = '$pkVal';")
+                                MonoDataEngine.executeSql(currentDbFile, "UPDATE \"$targetTable\" SET $setSql WHERE \"$pkCol\" = '$safePk';")
                                     .onSuccess { showRowDialog = false; errorMsg = null; refreshDb(targetTable) }
                                     .onFailure { errorMsg = it.message }
                             }
@@ -742,6 +795,7 @@ private fun NavigationPaneSidebar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DatasheetPane(
     tables: List<String>,
@@ -764,7 +818,7 @@ private fun DatasheetPane(
 ) {
     val colors = LocalMonoColors.current
     if (tables.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MonoEmptyState(
                     icon = Icons.Outlined.Storage,
@@ -773,7 +827,10 @@ private fun DatasheetPane(
                     actionLabel = "5 Database Templates",
                     onAction = onOpenTemplates
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedButton(onClick = onNewTable) { Text("Design Table") }
                     OutlinedButton(onClick = onImportCsv) { Text("Import CSV") }
                     OutlinedButton(onClick = onImportSheet) { Text("Import MonoSheet") }
@@ -822,7 +879,7 @@ private fun DatasheetPane(
                         }
                     }
                     if (canEdit) {
-                        Surface(color = colors.elevatedSurface, border = BorderStroke(1.dp, colors.borderStrong), modifier = Modifier.width(84.dp)) {
+                        Surface(color = colors.elevatedSurface, border = BorderStroke(1.dp, colors.borderStrong), modifier = Modifier.width(108.dp)) {
                             Text("Actions", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(6.dp))
                         }
                     }
@@ -835,10 +892,10 @@ private fun DatasheetPane(
                             }
                         }
                         if (canEdit) {
-                            Row(modifier = Modifier.width(84.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(modifier = Modifier.width(108.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { onEditRow(row) }) { Text("Edit", style = MaterialTheme.typography.labelSmall) }
-                                IconButton(onClick = { onDeleteRow(row) }, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete row", tint = colors.danger, modifier = Modifier.size(16.dp))
+                                IconButton(onClick = { onDeleteRow(row) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete row", tint = colors.danger, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }

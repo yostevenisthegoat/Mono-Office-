@@ -14,7 +14,7 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import java.io.File
+import com.example.monooffice.core.media.MonoBitmapUtils
 import java.io.OutputStream
 import kotlin.math.cos
 import kotlin.math.sin
@@ -60,12 +60,10 @@ object SlidePdfExporter {
         canvas.drawRect(0f, 0f, pageWidth, slideHeight, bgPaint)
 
         slide.backgroundImagePath?.let { bgPath ->
-            if (File(bgPath).exists()) {
-                BitmapFactory.decodeFile(bgPath)?.let { bgBmp ->
-                    val p = Paint().apply { alpha = 120 }
-                    canvas.drawBitmap(bgBmp, null, RectF(0f, 0f, pageWidth, slideHeight), p)
-                    bgBmp.recycle()
-                }
+            MonoBitmapUtils.decodeSampledBitmap(bgPath, 1280, 720)?.let { bgBmp ->
+                val p = Paint().apply { alpha = 120 }
+                canvas.drawBitmap(bgBmp, null, RectF(0f, 0f, pageWidth, slideHeight), p)
+                bgBmp.recycle()
             }
         }
 
@@ -77,26 +75,28 @@ object SlidePdfExporter {
         }
 
         slide.elements.sortedBy { it.zOrder }.forEach { elem ->
-            val left = elem.xRatio * pageWidth
-            val top = elem.yRatio * slideHeight
-            val w = (elem.wRatio * pageWidth).coerceAtLeast(20f)
-            val h = (elem.hRatio * slideHeight).coerceAtLeast(8f)
+            val xr = if (elem.xRatio.isFinite()) elem.xRatio.coerceIn(0f, 0.96f) else 0.08f
+            val yr = if (elem.yRatio.isFinite()) elem.yRatio.coerceIn(0f, 0.96f) else 0.12f
+            val wr = if (elem.wRatio.isFinite()) elem.wRatio.coerceIn(0.05f, 1f) else 0.4f
+            val hr = if (elem.hRatio.isFinite()) elem.hRatio.coerceIn(0.03f, 1f) else 0.2f
+            val left = xr * pageWidth
+            val top = yr * slideHeight
+            val w = (wr * pageWidth).coerceAtLeast(20f)
+            val h = (hr * slideHeight).coerceAtLeast(8f)
             val rect = RectF(left, top, left + w, top + h)
-            val alphaInt = (elem.opacity.coerceIn(0.1f, 1f) * 255).toInt()
+            val alphaInt = ((if (elem.opacity.isFinite()) elem.opacity else 1f).coerceIn(0.1f, 1f) * 255).toInt()
 
             canvas.save()
-            if (elem.rotationDeg != 0f) {
-                canvas.rotate(elem.rotationDeg, rect.centerX(), rect.centerY())
+            val rot = if (elem.rotationDeg.isFinite()) elem.rotationDeg else 0f
+            if (rot != 0f) {
+                canvas.rotate(rot, rect.centerX(), rect.centerY())
             }
 
             when (elem.kind) {
                 SlideElementKind.IMAGE -> {
-                    val path = elem.imagePath
-                    if (!path.isNullOrBlank() && File(path).exists()) {
-                        BitmapFactory.decodeFile(path)?.let { bmp ->
-                            canvas.drawBitmap(bmp, null, rect, Paint().apply { alpha = alphaInt })
-                            bmp.recycle()
-                        }
+                    MonoBitmapUtils.decodeSampledBitmap(elem.imagePath, 1280, 1280)?.let { bmp ->
+                        canvas.drawBitmap(bmp, null, rect, Paint().apply { alpha = alphaInt })
+                        bmp.recycle()
                     }
                 }
                 SlideElementKind.CIRCLE -> {
@@ -235,7 +235,9 @@ object SlidePdfExporter {
         includeHidden: Boolean = false,
         includeNotes: Boolean = true
     ) {
-        val slides = deck.slides.filter { includeHidden || !it.isHidden }.ifEmpty { deck.slides }
+        val slides = deck.slides.filter { includeHidden || !it.isHidden }
+            .ifEmpty { deck.slides }
+            .ifEmpty { listOf(MonoSlide(title = "Blank Slide")) }
         val pdf = PdfDocument()
         val pageWidth = 842
         val pageHeight = if (includeNotes) 595 else 474

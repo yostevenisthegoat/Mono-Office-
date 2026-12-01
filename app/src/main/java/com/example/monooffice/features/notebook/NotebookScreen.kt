@@ -3,7 +3,7 @@ package com.example.monooffice.features.notebook
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.speech.RecognizerIntent
@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Print
@@ -60,6 +62,8 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -69,6 +73,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -78,6 +83,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -96,12 +102,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.monooffice.core.database.MonoRepository
 import com.example.monooffice.core.designsystem.LocalMonoColors
+import com.example.monooffice.core.media.MonoBitmapUtils
 import com.example.monooffice.core.printing.MonoPrintHelper
 import com.example.monooffice.core.security.MonoSecurityHelper
 import com.example.monooffice.engines.mononote.InkPoint
@@ -166,7 +174,10 @@ fun NotebookScreen(
     val activePoints = remember { mutableStateListOf<InkPoint>() }
 
     LaunchedEffect(docId) {
-        notebook = repository.loadNotebook(docId)
+        val loaded = repository.loadNotebook(docId)
+        val nbLoaded = loaded ?: MonoNotebook(id = docId, title = "Notebook")
+        notebook = nbLoaded
+        if (loaded == null) repository.saveNotebookAsync(nbLoaded)
     }
 
     DisposableEffect(Unit) {
@@ -189,12 +200,8 @@ fun NotebookScreen(
     }
 
     val handleExit: () -> Unit = {
-        notebook?.let { nb ->
-            scope.launch {
-                repository.saveNotebook(nb)
-                onNavigateBack()
-            }
-        } ?: onNavigateBack()
+        notebook?.let { repository.saveNotebookAsync(it) }
+        onNavigateBack()
     }
     BackHandler(onBack = handleExit)
 
@@ -254,9 +261,15 @@ fun NotebookScreen(
 
     val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
-            val f = File(File(context.filesDir, "mono_media").apply { mkdirs() }, "raw_scan_${UUID.randomUUID()}.jpg")
-            pendingScanPath = f.absolutePath
-            scanCameraLauncher.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f))
+            runCatching {
+                val f = File(File(context.filesDir, "mono_media").apply { mkdirs() }, "raw_scan_${UUID.randomUUID()}.jpg")
+                pendingScanPath = f.absolutePath
+                scanCameraLauncher.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f))
+            }.onFailure { err ->
+                statusNotice = "Camera scan unavailable: ${err.message ?: "error"}"
+            }
+        } else {
+            statusNotice = "Camera permission is required for document scanning."
         }
     }
 
@@ -322,53 +335,88 @@ fun NotebookScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize().background(colors.background).imePadding()) {
-        // Toolbar
-        Surface(color = colors.secondaryBackground, border = BorderStroke(1.dp, colors.border)) {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = handleExit, modifier = Modifier.testTag("notebook_back_button")) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = colors.primaryText)
-                }
-                Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                    Text(nb?.title ?: "Loading...", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = colors.primaryText, maxLines = 1)
-                    Text(saveStatus, style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
-                }
-                if (nb != null) {
-                    IconButton(onClick = { showSearchDialog = true }, modifier = Modifier.testTag("notebook_search_button")) {
-                        Icon(Icons.Outlined.Search, "Search", tint = colors.primaryText)
-                    }
-                    IconButton(onClick = { showMathDialog = true }) {
-                        Icon(Icons.Outlined.Calculate, "Math Solver", tint = colors.primaryText)
-                    }
-                    IconButton(onClick = {
-                        if (isRecording) stopAndSaveRecording()
-                        else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginRecording()
-                        else recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }, modifier = Modifier.testTag("notebook_record_button")) {
-                        Icon(if (isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic, "Voice Memo", tint = if (isRecording) colors.danger else colors.primaryText)
-                    }
-                    IconButton(onClick = {
-                        val pg = page ?: return@IconButton
-                        if (isSpeaking) {
-                            tts?.stop(); isSpeaking = false
-                        } else {
-                            val txt = "${pg.title}. ${pg.bodyText}"
-                            isSpeaking = true
-                            if (tts == null) {
-                                tts = TextToSpeech(context.applicationContext) { st ->
-                                    if (st == TextToSpeech.SUCCESS) { tts?.language = Locale.getDefault(); tts?.speak(txt, TextToSpeech.QUEUE_FLUSH, null, "note_tts") }
-                                    else isSpeaking = false
-                                }
-                            } else tts?.speak(txt, TextToSpeech.QUEUE_FLUSH, null, "note_tts")
+        // Toolbar (Mobile-Responsive)
+        var moreMenuOpen by remember { mutableStateOf(false) }
+        val toggleReadAloud = {
+            val pg = page
+            if (pg != null) {
+                if (isSpeaking) {
+                    tts?.stop(); isSpeaking = false
+                } else {
+                    val txt = "${pg.title}. ${pg.bodyText}"
+                    isSpeaking = true
+                    if (tts == null) {
+                        tts = TextToSpeech(context.applicationContext) { st ->
+                            if (st == TextToSpeech.SUCCESS) { tts?.language = Locale.getDefault(); tts?.speak(txt, TextToSpeech.QUEUE_FLUSH, null, "note_tts") }
+                            else isSpeaking = false
                         }
-                    }) {
-                        Icon(Icons.Outlined.VolumeUp, "Read Aloud", tint = if (isSpeaking) colors.notebookAccent else colors.primaryText)
+                    } else tts?.speak(txt, TextToSpeech.QUEUE_FLUSH, null, "note_tts")
+                }
+            }
+        }
+        Surface(color = colors.secondaryBackground, border = BorderStroke(1.dp, colors.border)) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isCompactToolbar = maxWidth < 600.dp
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = handleExit, modifier = Modifier.minimumInteractiveComponentSize().testTag("notebook_back_button")) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = colors.primaryText)
                     }
-                }
-                IconButton(onClick = { inkMode = !inkMode }) {
-                    Icon(if (inkMode) Icons.Outlined.Edit else Icons.Outlined.Brush, "Ink Mode", tint = if (inkMode) colors.notebookAccent else colors.primaryText)
-                }
-                IconButton(onClick = { nb?.let { saveNotebook(it) } }) {
-                    Icon(Icons.Outlined.Save, "Save", tint = colors.notebookAccent)
+                    Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                        Text(nb?.title ?: "Loading...", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = colors.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(saveStatus, style = MaterialTheme.typography.labelSmall, color = colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (nb != null) {
+                        if (!isCompactToolbar) {
+                            IconButton(onClick = { showSearchDialog = true }, modifier = Modifier.minimumInteractiveComponentSize().testTag("notebook_search_button")) {
+                                Icon(Icons.Outlined.Search, "Search", tint = colors.primaryText)
+                            }
+                            IconButton(onClick = { showMathDialog = true }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.Outlined.Calculate, "Math Solver", tint = colors.primaryText)
+                            }
+                        }
+                        IconButton(onClick = {
+                            if (isRecording) stopAndSaveRecording()
+                            else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) beginRecording()
+                            else recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }, modifier = Modifier.minimumInteractiveComponentSize().testTag("notebook_record_button")) {
+                            Icon(if (isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic, "Voice Memo", tint = if (isRecording) colors.danger else colors.primaryText)
+                        }
+                        if (!isCompactToolbar) {
+                            IconButton(onClick = toggleReadAloud, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.Outlined.VolumeUp, "Read Aloud", tint = if (isSpeaking) colors.notebookAccent else colors.primaryText)
+                            }
+                        }
+                    }
+                    IconButton(onClick = { inkMode = !inkMode }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(if (inkMode) Icons.Outlined.Edit else Icons.Outlined.Brush, "Ink Mode", tint = if (inkMode) colors.notebookAccent else colors.primaryText)
+                    }
+                    IconButton(onClick = { nb?.let { saveNotebook(it) } }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(Icons.Outlined.Save, "Save", tint = colors.notebookAccent)
+                    }
+                    if (isCompactToolbar && nb != null) {
+                        Box {
+                            IconButton(onClick = { moreMenuOpen = true }, modifier = Modifier.minimumInteractiveComponentSize().testTag("notebook_more_button")) {
+                                Icon(Icons.Outlined.MoreVert, "More actions", tint = colors.primaryText)
+                            }
+                            DropdownMenu(expanded = moreMenuOpen, onDismissRequest = { moreMenuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Search Notebook") },
+                                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                                    onClick = { moreMenuOpen = false; showSearchDialog = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Math Solver") },
+                                    leadingIcon = { Icon(Icons.Outlined.Calculate, null) },
+                                    onClick = { moreMenuOpen = false; showMathDialog = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isSpeaking) "Stop Read Aloud" else "Read Aloud") },
+                                    leadingIcon = { Icon(Icons.Outlined.VolumeUp, null) },
+                                    onClick = { moreMenuOpen = false; toggleReadAloud() }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -377,7 +425,7 @@ fun NotebookScreen(
             Surface(color = colors.notebookAccent.copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(notice, style = MaterialTheme.typography.labelSmall, color = colors.primaryText, modifier = Modifier.weight(1f))
-                    Text("Dismiss", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = colors.notebookAccent, modifier = Modifier.clickable { statusNotice = null })
+                    Text("Dismiss", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = colors.notebookAccent, modifier = Modifier.clickable { statusNotice = null }.padding(horizontal = 8.dp, vertical = 6.dp))
                 }
             }
         }
@@ -393,8 +441,8 @@ fun NotebookScreen(
                     val newSec = MonoNoteSection(name = "Section ${nb.sections.size + 1}")
                     saveNotebook(nb.copy(sections = nb.sections + newSec)); sectionIdx = nb.sections.size; pageIdx = 0
                 }) { Text("+ Section") }
-                IconButton(onClick = { showSectionDialog = true }, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Outlined.Settings, "Section settings", modifier = Modifier.size(17.dp))
+                IconButton(onClick = { showSectionDialog = true }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                    Icon(Icons.Outlined.Settings, "Section settings", modifier = Modifier.size(18.dp))
                 }
 
                 Spacer(Modifier.width(8.dp))
@@ -441,9 +489,11 @@ fun NotebookScreen(
                     FilterChip(selected = false, onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, leadingIcon = { Icon(Icons.Outlined.Image, null, modifier = Modifier.size(15.dp)) }, label = { Text("Image") })
                     FilterChip(selected = false, onClick = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            val f = File(File(context.filesDir, "mono_media").apply { mkdirs() }, "raw_scan_${UUID.randomUUID()}.jpg")
-                            pendingScanPath = f.absolutePath
-                            scanCameraLauncher.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f))
+                            runCatching {
+                                val f = File(File(context.filesDir, "mono_media").apply { mkdirs() }, "raw_scan_${UUID.randomUUID()}.jpg")
+                                pendingScanPath = f.absolutePath
+                                scanCameraLauncher.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f))
+                            }.onFailure { err -> statusNotice = "Camera scan unavailable: ${err.message ?: "error"}" }
                         } else cameraPermLauncher.launch(Manifest.permission.CAMERA)
                     }, leadingIcon = { Icon(Icons.Outlined.CameraAlt, null, modifier = Modifier.size(15.dp)) }, label = { Text("Scan Doc") })
                     FilterChip(selected = false, onClick = { pdfPrintoutPicker.launch(arrayOf("application/pdf")) }, label = { Text("PDF Printout") })
@@ -469,9 +519,21 @@ fun NotebookScreen(
                     FilterChip(selected = false, onClick = { exportPdfLauncher.launch("${page.title.ifBlank { "Note" }.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.pdf") }, leadingIcon = { Icon(Icons.Outlined.PictureAsPdf, null, modifier = Modifier.size(15.dp)) }, label = { Text("PDF") })
                     FilterChip(selected = false, onClick = { exportMarkdownLauncher.launch("${page.title.ifBlank { "Note" }.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.md") }, label = { Text("MD") })
                     FilterChip(selected = false, onClick = {
-                        val outFile = File(repository.storage.exportsDir, "note_${page.id}.pdf")
-                        FileOutputStream(outFile).use { NotebookProHelper.exportPageToPdf(section.name, page, it) }
-                        if (!MonoPrintHelper.printPdfFile(context, page.title.ifBlank { "MonoNotes" }, outFile)) statusNotice = "Print unavailable"
+                        val activeSecName = section.name
+                        val activePg = page
+                        scope.launch(Dispatchers.IO) {
+                            val outFile = runCatching {
+                                val dir = repository.storage.exportsDir.apply { mkdirs() }
+                                File(dir, "note_${activePg.id}.pdf").also { f ->
+                                    FileOutputStream(f).use { NotebookProHelper.exportPageToPdf(activeSecName, activePg, it) }
+                                }
+                            }.getOrNull()
+                            withContext(Dispatchers.Main) {
+                                if (outFile == null || !MonoPrintHelper.printPdfFile(context, activePg.title.ifBlank { "MonoNotes" }, outFile)) {
+                                    statusNotice = "Print unavailable"
+                                }
+                            }
+                        }
                     }, leadingIcon = { Icon(Icons.Outlined.Print, null, modifier = Modifier.size(15.dp)) }, label = { Text("Print") })
                     if (section.pages.size > 1) {
                         FilterChip(selected = false, onClick = {
@@ -494,7 +556,8 @@ fun NotebookScreen(
                             updateActivePage { it.copy(background = bgs[(bgs.indexOf(page.background) + 1) % bgs.size]) }
                         }, label = { Text("Bg: ${page.background.label}") })
                         listOf("#6B8AFF", "#45B884", "#E39B4B", "#E06C75", "#F5F5F5", "#111827").forEach { hex ->
-                            FilterChip(selected = penHex == hex, onClick = { penHex = hex }, label = { Box(Modifier.size(14.dp).background(Color(android.graphics.Color.parseColor(hex)), RoundedCornerShape(3.dp))) })
+                            val swatch = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(colors.notebookAccent)
+                            FilterChip(selected = penHex == hex, onClick = { penHex = hex }, label = { Box(Modifier.size(14.dp).background(swatch, RoundedCornerShape(3.dp))) })
                         }
                         FilterChip(selected = false, onClick = { strokeThickness = if (strokeThickness >= 8f) 2.5f else strokeThickness + 2f }, label = { Text("Size ${strokeThickness.toInt()}") })
                         FilterChip(selected = false, onClick = {
@@ -503,7 +566,7 @@ fun NotebookScreen(
                             updateActivePage { it.copy(strokes = it.strokes.dropLast(1) + snapped) }
                             statusNotice = "Snapped last stroke to geometric shape"
                         }, label = { Text("Ink→Shape") })
-                        IconButton(onClick = { if (page.strokes.isNotEmpty()) updateActivePage { it.copy(strokes = it.strokes.dropLast(1)) } }) {
+                        IconButton(onClick = { if (page.strokes.isNotEmpty()) updateActivePage { it.copy(strokes = it.strokes.dropLast(1)) } }, modifier = Modifier.minimumInteractiveComponentSize()) {
                             Icon(Icons.AutoMirrored.Outlined.Undo, "Undo Stroke", tint = colors.primaryText)
                         }
                     }
@@ -511,7 +574,8 @@ fun NotebookScreen(
                 HorizontalDivider(color = colors.border)
 
                 if (inkMode) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(12.dp).background(page.pageColorHex?.let { Color(android.graphics.Color.parseColor(it)) } ?: colors.surface, RoundedCornerShape(8.dp)).border(1.dp, colors.border, RoundedCornerShape(8.dp))) {
+                    val canvasBg = page.pageColorHex?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: colors.surface
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(12.dp).background(canvasBg, RoundedCornerShape(8.dp)).border(1.dp, colors.border, RoundedCornerShape(8.dp))) {
                         Canvas(
                             modifier = Modifier.fillMaxSize().pointerInput(page.id, penHex, inkTool, strokeThickness) {
                                 detectDragGestures(
@@ -563,7 +627,8 @@ fun NotebookScreen(
                                     for (i in 1 until pts.size) lineTo(pts[i].xRatio * size.width, pts[i].yRatio * size.height)
                                 }
                                 val alpha = when { isHl -> 0.32f; isPencil -> 0.65f; else -> 1f }
-                                drawPath(path, Color(android.graphics.Color.parseColor(hex)).copy(alpha = alpha), style = Stroke(widthDp.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                val strokeColor = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(colors.notebookAccent)
+                                drawPath(path, strokeColor.copy(alpha = alpha), style = Stroke(widthDp.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                             }
                             page.strokes.forEach { drawStroke(it.points, it.colorHex, it.strokeWidthDp, it.isHighlighter, it.isPencil) }
                             if (activePoints.size >= 2) drawStroke(activePoints, penHex, if (inkTool == "HIGHLIGHTER") 14f else strokeThickness, inkTool == "HIGHLIGHTER", inkTool == "PENCIL")
@@ -640,13 +705,17 @@ fun NotebookScreen(
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("${att.kind}: ${att.name}", style = MaterialTheme.typography.labelMedium, color = colors.primaryText)
-                                        IconButton(onClick = { updateActivePage { pg -> pg.copy(attachments = pg.attachments.filterNot { it.id == att.id }) } }, modifier = Modifier.size(26.dp)) {
-                                            Icon(Icons.Outlined.Delete, "Remove attachment", tint = colors.danger, modifier = Modifier.size(16.dp))
+                                        IconButton(onClick = { updateActivePage { pg -> pg.copy(attachments = pg.attachments.filterNot { it.id == att.id }) } }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                            Icon(Icons.Outlined.Delete, "Remove attachment", tint = colors.danger, modifier = Modifier.size(18.dp))
                                         }
                                     }
-                                    val bmp = remember(att.filePath) { File(att.filePath).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) } }
+                                    val bmp by produceState<Bitmap?>(initialValue = null, att.filePath) {
+                                        value = withContext(Dispatchers.IO) {
+                                            MonoBitmapUtils.decodeSampledBitmap(att.filePath, 1024, 1024)
+                                        }
+                                    }
                                     if (bmp != null) {
-                                        Image(bmp.asImageBitmap(), att.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(6.dp)))
+                                        Image(bmp!!.asImageBitmap(), att.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(6.dp)))
                                     }
                                 }
                             }

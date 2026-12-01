@@ -186,8 +186,8 @@ fun DashboardScreen(
                         color = colors.primaryText,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = onDismissBanner, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = colors.secondaryText, modifier = Modifier.size(16.dp))
+                    IconButton(onClick = onDismissBanner, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = colors.secondaryText, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -403,7 +403,7 @@ fun DashboardScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "MonoOffice v3.0 Studio",
+                            text = "Mono Office V1.0",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = Color(0xFFF5F7FA)
                         )
@@ -709,7 +709,7 @@ fun DocumentGridCard(
                 MonoTagChip(label = doc.type.shortBadge, accent = accent)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!isTrash) {
-                        IconButton(onClick = onToggleStar, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onToggleStar, modifier = Modifier.minimumInteractiveComponentSize()) {
                             Icon(
                                 imageVector = if (doc.isStarred) Icons.Filled.Star else Icons.Outlined.StarOutline,
                                 contentDescription = "Star",
@@ -719,7 +719,7 @@ fun DocumentGridCard(
                         }
                     }
                     Box {
-                        IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { menuOpen = true }, modifier = Modifier.minimumInteractiveComponentSize()) {
                             Icon(Icons.Outlined.MoreVert, contentDescription = "Options", tint = colors.secondaryText, modifier = Modifier.size(18.dp))
                         }
                         DocumentContextMenu(

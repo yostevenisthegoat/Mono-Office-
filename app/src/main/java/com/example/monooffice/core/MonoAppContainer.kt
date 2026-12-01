@@ -14,4 +14,15 @@ class MonoAppContainer(context: Context) {
     val preferences: MonoPreferencesManager = MonoPreferencesManager(appContext)
     val repository: MonoRepository = MonoRepository(database, storage)
     val suiteRepository: SuiteRepository = SuiteRepository(database, appContext)
+
+    companion object {
+        @Volatile
+        private var INSTANCE: MonoAppContainer? = null
+
+        fun getInstance(context: Context): MonoAppContainer {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: MonoAppContainer(context.applicationContext).also { INSTANCE = it }
+            }
+        }
+    }
 }

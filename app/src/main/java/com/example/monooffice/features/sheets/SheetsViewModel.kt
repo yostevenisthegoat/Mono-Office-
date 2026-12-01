@@ -92,17 +92,18 @@ class SheetsViewModel(
     init {
         viewModelScope.launch {
             val loaded = repository.loadWorkbook(docId)
-            if (loaded != null) {
-                val activeSheet = loaded.sheets.getOrNull(loaded.activeSheetIndex)
-                val initialCell = activeSheet?.cells?.firstOrNull { it.row == 0 && it.col == 0 }
-                _uiState.update {
-                    it.copy(
-                        workbook = loaded,
-                        formulaDraft = initialCell?.rawInput ?: "",
-                        isPasswordLocked = loaded.passwordHash != null
-                    )
-                }
+            val wb = loaded ?: MonoWorkbook(id = docId, title = "Workbook", sheets = listOf(MonoWorksheet(name = "Sheet1")))
+            val safeWb = if (wb.sheets.isEmpty()) wb.copy(sheets = listOf(MonoWorksheet(name = "Sheet1")), activeSheetIndex = 0) else wb
+            val activeSheet = safeWb.sheets.getOrNull(safeWb.activeSheetIndex.coerceIn(0, safeWb.sheets.lastIndex))
+            val initialCell = activeSheet?.cells?.firstOrNull { it.row == 0 && it.col == 0 }
+            _uiState.update {
+                it.copy(
+                    workbook = safeWb,
+                    formulaDraft = initialCell?.rawInput ?: "",
+                    isPasswordLocked = safeWb.passwordHash != null
+                )
             }
+            if (loaded == null) scheduleAutosave()
         }
     }
 
@@ -875,10 +876,21 @@ class SheetsViewModel(
 
     fun printWorkbook(context: Context) {
         val wb = _uiState.value.workbook ?: return
-        val pdfFile = File(repository.storage.exportsDir, "${wb.title.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.pdf")
-        FileOutputStream(pdfFile).use { engine.exportToPdf(wb, it) }
-        if (!MonoPrintHelper.printPdfFile(context, wb.title, pdfFile)) {
-            _uiState.update { it.copy(statusMessage = "Android Print service unavailable") }
+        viewModelScope.launch(Dispatchers.IO) {
+            val pdfFile = runCatching {
+                val dir = repository.storage.exportsDir.apply { mkdirs() }
+                val safeName = wb.title.ifBlank { "Workbook" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "Workbook" }
+                val file = File(dir, "$safeName.pdf")
+                FileOutputStream(file).use { engine.exportToPdf(wb, it) }
+                file
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (pdfFile == null) {
+                    _uiState.update { it.copy(statusMessage = "Unable to generate print PDF") }
+                } else if (!MonoPrintHelper.printPdfFile(context, wb.title.ifBlank { "MonoSheet" }, pdfFile)) {
+                    _uiState.update { it.copy(statusMessage = "Android Print service unavailable") }
+                }
+            }
         }
     }
 
@@ -945,6 +957,12 @@ class SheetsViewModel(
             repository.saveWorkbook(wb)
             _uiState.update { it.copy(saveLabel = "Saved locally") }
         }
+    }
+
+    fun saveOnExit() {
+        autosaveJob?.cancel()
+        val wb = _uiState.value.workbook ?: return
+        repository.saveWorkbookAsync(wb)
     }
 
     fun exportToUri(context: Context, uri: Uri, format: String) {

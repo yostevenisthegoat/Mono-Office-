@@ -1,6 +1,5 @@
 package com.example.monooffice.engines.monodoc
 
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -10,6 +9,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.Xml
+import com.example.monooffice.core.media.MonoBitmapUtils
 import java.io.File
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -625,8 +625,7 @@ class MonoDocEngine {
                 }
                 DocBlockKind.IMAGE -> {
                     val bmp = block.imagePath?.let { path ->
-                        val f = File(path)
-                        if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+                        MonoBitmapUtils.decodeSampledBitmap(path, 1024, 1024)
                     }
                     val targetW = (contentWidth * block.imageWidthPercent.coerceIn(0.25f, 1f))
                     val targetH = if (bmp != null && bmp.width > 0) {

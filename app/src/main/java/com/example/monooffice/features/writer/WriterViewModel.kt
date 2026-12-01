@@ -1,9 +1,11 @@
 package com.example.monooffice.features.writer
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.speech.tts.TextToSpeech
 import androidx.compose.ui.text.TextRange
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -142,20 +144,18 @@ class WriterViewModel(
         viewModelScope.launch {
             engine.resetHistory()
             val result = repository.loadWriterDocument(docId)
-            if (result != null) {
-                val (doc, recovered) = result
-                _uiState.update {
-                    it.copy(
-                        doc = doc,
-                        activeBlockId = doc.blocks.firstOrNull()?.id,
-                        isPasswordUnlocked = doc.passwordHash == null,
-                        saveStatus = if (recovered) WriterSaveStatus.RECOVERED else WriterSaveStatus.SAVED,
-                        stats = engine.computeStats(doc),
-                        bannerMessage = doc.importWarnings.takeIf { w -> w.isNotEmpty() }?.joinToString("\n")
-                    )
-                }
-                if (recovered) scheduleAutosave()
+            val (doc, recovered) = result ?: (MonoDocDocument(id = docId, title = "Document") to false)
+            _uiState.update {
+                it.copy(
+                    doc = doc,
+                    activeBlockId = doc.blocks.firstOrNull()?.id,
+                    isPasswordUnlocked = doc.passwordHash == null,
+                    saveStatus = if (recovered) WriterSaveStatus.RECOVERED else WriterSaveStatus.SAVED,
+                    stats = engine.computeStats(doc),
+                    bannerMessage = doc.importWarnings.takeIf { w -> w.isNotEmpty() }?.joinToString("\n")
+                )
             }
+            if (recovered || result == null) scheduleAutosave()
         }
     }
 
@@ -192,6 +192,7 @@ class WriterViewModel(
     fun setZoom(zoom: Float) = _uiState.update { it.copy(zoom = zoom.coerceIn(0.65f, 1.6f)) }
     fun toggleFindBar() = _uiState.update { it.copy(showFindBar = !it.showFindBar) }
     fun dismissBanner() = _uiState.update { it.copy(bannerMessage = null) }
+    fun reportBanner(message: String) = _uiState.update { it.copy(bannerMessage = message) }
 
     fun jumpToBlock(blockId: String) {
         _uiState.update { it.copy(activeBlockId = blockId, bannerMessage = "Jumped to selected section") }
@@ -733,9 +734,40 @@ class WriterViewModel(
     }
 
     fun printDocument(context: Context) {
-        val file = prepareSharePdfFile() ?: return
-        val ok = MonoPrintHelper.printPdfFile(context, _uiState.value.doc?.title ?: "MonoDocs", file)
-        if (!ok) _uiState.update { it.copy(bannerMessage = "Android Print service unavailable") }
+        val doc = _uiState.value.doc ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val file = prepareSharePdfFile()
+            withContext(Dispatchers.Main) {
+                if (file == null) {
+                    _uiState.update { it.copy(bannerMessage = "Unable to generate print PDF") }
+                } else if (!MonoPrintHelper.printPdfFile(context, doc.title.ifBlank { "MonoDocs" }, file)) {
+                    _uiState.update { it.copy(bannerMessage = "Android Print service unavailable") }
+                }
+            }
+        }
+    }
+
+    fun sharePdfDocument(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val file = prepareSharePdfFile()
+            withContext(Dispatchers.Main) {
+                if (file == null) {
+                    _uiState.update { it.copy(bannerMessage = "Unable to prepare PDF for sharing") }
+                    return@withContext
+                }
+                runCatching {
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/pdf"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Share PDF"))
+                }.onFailure { err ->
+                    _uiState.update { it.copy(bannerMessage = "Share failed: ${err.message}") }
+                }
+            }
+        }
     }
 
     fun insertImageFromUri(context: Context, uri: Uri, caption: String = "") {
@@ -835,6 +867,12 @@ class WriterViewModel(
         }
     }
 
+    fun saveOnExit() {
+        autosaveJob?.cancel()
+        val doc = _uiState.value.doc ?: return
+        repository.saveWriterDocumentAsync(doc)
+    }
+
     fun restoreVersion(version: VersionRecord) {
         viewModelScope.launch {
             if (repository.restoreVersion(version)) {
@@ -876,9 +914,13 @@ class WriterViewModel(
 
     fun prepareSharePdfFile(): File? {
         val doc = _uiState.value.doc ?: return null
-        val outFile = File(repository.storage.exportsDir, "${doc.title.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.pdf")
-        FileOutputStream(outFile).use { engine.exportToPdf(doc, it) }
-        return outFile
+        return runCatching {
+            val dir = repository.storage.exportsDir.apply { mkdirs() }
+            val safeName = doc.title.ifBlank { "Document" }.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "Document" }
+            val outFile = File(dir, "$safeName.pdf")
+            FileOutputStream(outFile).use { engine.exportToPdf(doc, it) }
+            outFile
+        }.getOrNull()
     }
 
     override fun onCleared() {

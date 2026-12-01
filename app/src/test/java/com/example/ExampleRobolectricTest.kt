@@ -12,9 +12,15 @@ import com.example.monooffice.core.storage.LocalStorageManager
 import com.example.monooffice.engines.monodoc.DocBlock
 import com.example.monooffice.engines.monodoc.MonoDocDocument
 import com.example.monooffice.engines.monodoc.TextSpanRun
+import com.example.monooffice.engines.mononote.MonoNotebook
 import com.example.monooffice.engines.monosheet.CellEntry
 import com.example.monooffice.engines.monosheet.MonoWorkbook
 import com.example.monooffice.engines.monosheet.MonoWorksheet
+import com.example.monooffice.engines.monoslide.MonoPresentation
+import com.example.monooffice.engines.monoslide.MonoSlide
+import com.example.monooffice.engines.monoslide.SlideElementKind
+import com.example.monooffice.engines.monoslide.SlideElementModel
+import com.example.monooffice.engines.monoslide.SlidePdfExporter
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -142,5 +148,61 @@ class ExampleRobolectricTest {
         assertNotNull(reopened)
         val formulaCell = reopened!!.sheets.first().cells.first { it.row == 2 && it.col == 0 }
         assertEquals("70", formulaCell.cachedDisplay)
+    }
+
+    @Test
+    fun `slides sanitization repairs empty decks and NaN coordinates and exports valid PDF`() = runBlocking {
+        val created = repository.createDocument(MonoDocumentType.SLIDES, "Deck Resilience")
+        val corruptedDeck = MonoPresentation(
+            id = created.id,
+            title = "Deck Resilience",
+            slides = listOf(
+                MonoSlide(
+                    title = "NaN Slide",
+                    elements = listOf(
+                        SlideElementModel(
+                            kind = SlideElementKind.TEXT_BOX,
+                            text = "Safe Title",
+                            xRatio = Float.NaN,
+                            yRatio = -2.0f,
+                            wRatio = Float.POSITIVE_INFINITY,
+                            hRatio = 0f,
+                            fontSizeSp = Float.NaN,
+                            rotationDeg = Float.NaN,
+                            opacity = Float.NaN
+                        )
+                    )
+                )
+            )
+        )
+        repository.savePresentation(corruptedDeck)
+        val reloaded = repository.loadPresentation(created.id)
+        assertNotNull(reloaded)
+        val el = reloaded!!.slides.first().elements.first()
+        assertTrue(el.xRatio.isFinite())
+        assertTrue(el.yRatio in 0f..1f)
+        assertTrue(el.wRatio.isFinite())
+        assertTrue(el.fontSizeSp.isFinite())
+
+        val emptyDeckSanitized = repository.sanitizePresentation(
+            MonoPresentation(id = "empty", title = "Empty", slides = emptyList())
+        )
+        assertTrue(emptyDeckSanitized.slides.isNotEmpty())
+
+        val pdfOut = ByteArrayOutputStream()
+        SlidePdfExporter.exportDeckToPdf(corruptedDeck, pdfOut)
+        val pdfBytes = pdfOut.toByteArray()
+        assertTrue(pdfBytes.size > 100)
+        assertEquals("%PDF", String(pdfBytes.copyOfRange(0, 4)))
+    }
+
+    @Test
+    fun `notebook sanitization ensures non-empty sections and pages on load`() = runBlocking {
+        val created = repository.createDocument(MonoDocumentType.NOTEBOOK, "Notebook Resilience")
+        repository.saveNotebook(MonoNotebook(id = created.id, title = "Notebook Resilience", sections = emptyList()))
+        val loaded = repository.loadNotebook(created.id)
+        assertNotNull(loaded)
+        assertTrue(loaded!!.sections.isNotEmpty())
+        assertTrue(loaded.sections.first().pages.isNotEmpty())
     }
 }

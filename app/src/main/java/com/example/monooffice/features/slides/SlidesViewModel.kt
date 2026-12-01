@@ -42,23 +42,18 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
-enum class SlidesRibbonTab(val label: String) {
-    HOME("Home"),
+enum class SlidesDockTab(val label: String) {
+    EDIT("Edit"),
     INSERT("Insert"),
     DESIGN("Design"),
-    TRANSITIONS("Transitions"),
-    ANIMATIONS("Animations"),
-    SLIDESHOW("Slideshow"),
-    REVIEW("Review"),
-    VIEW("View")
+    PRO_FX("FX & Pro")
 }
 
 data class SlidesUiState(
     val deck: MonoPresentation? = null,
     val activeSlideIndex: Int = 0,
     val selectedElementId: String? = null,
-    val activeTab: SlidesRibbonTab = SlidesRibbonTab.HOME,
-    val ribbonExpanded: Boolean = true,
+    val activeDockTab: SlidesDockTab = SlidesDockTab.EDIT,
     val isPresenting: Boolean = false,
     val presenterSlideIds: List<String> = emptyList(),
     val presenterSlideIndex: Int = 0,
@@ -89,23 +84,28 @@ class SlidesViewModel(
     private val undoStack = ArrayDeque<MonoPresentation>()
     private val redoStack = ArrayDeque<MonoPresentation>()
     private var autosaveJob: Job? = null
+    private var recoveryJob: Job? = null
+    private var lastUndoTimestampMs: Long = 0L
+    private var lastUndoCoalesceKey: String? = null
     private var mediaRecorder: MediaRecorder? = null
     private var narrationTempPath: String? = null
 
     init {
         viewModelScope.launch {
             val loaded = repository.loadPresentation(docId)
-            if (loaded != null) {
-                _uiState.update {
-                    it.copy(
-                        deck = loaded,
-                        selectedElementId = loaded.slides.firstOrNull()?.elements?.firstOrNull()?.id,
-                        isPasswordLocked = loaded.passwordHash != null
-                    )
-                }
+                ?: repository.sanitizePresentation(MonoPresentation(id = docId, title = "Presentation"))
+            _uiState.update {
+                it.copy(
+                    deck = loaded,
+                    activeSlideIndex = 0,
+                    selectedElementId = loaded.slides.firstOrNull()?.elements?.firstOrNull()?.id,
+                    isPasswordLocked = loaded.passwordHash != null
+                )
             }
             repository.activeDocuments.collect { list ->
-                _uiState.update { it.copy(otherDecks = list.filter { m -> m.type == MonoDocumentType.SLIDES && m.id != docId }) }
+                _uiState.update {
+                    it.copy(otherDecks = list.filter { m -> m.type == MonoDocumentType.SLIDES && m.id != docId })
+                }
             }
         }
     }
@@ -121,19 +121,25 @@ class SlidesViewModel(
         val deck = _uiState.value.deck ?: return
         val nextHash = if (password.isBlank()) null else MonoSecurityHelper.hashPassword(password)
         updateDeck(deck.copy(passwordHash = nextHash))
-        _uiState.update { it.copy(statusMessage = if (nextHash == null) "Password removed" else "Presentation password set") }
+        _uiState.update {
+            it.copy(statusMessage = if (nextHash == null) "Password removed" else "Presentation password set")
+        }
     }
 
-    fun selectTab(tab: SlidesRibbonTab) = _uiState.update { it.copy(activeTab = tab) }
-    fun toggleRibbonExpanded() = _uiState.update { it.copy(ribbonExpanded = !it.ribbonExpanded) }
+    fun selectDockTab(tab: SlidesDockTab) = _uiState.update { it.copy(activeDockTab = tab) }
     fun toggleGridGuides() = _uiState.update { it.copy(showGridGuides = !it.showGridGuides) }
+    fun toggleNotesPanel() = _uiState.update { it.copy(showNotes = !it.showNotes) }
     fun dismissStatus() = _uiState.update { it.copy(statusMessage = null) }
+    fun reportStatus(message: String) = _uiState.update { it.copy(statusMessage = message) }
 
     fun selectSlide(index: Int) {
         val deck = _uiState.value.deck ?: return
         if (index !in deck.slides.indices) return
         _uiState.update {
-            it.copy(activeSlideIndex = index, selectedElementId = deck.slides[index].elements.firstOrNull()?.id)
+            it.copy(
+                activeSlideIndex = index,
+                selectedElementId = deck.slides[index].elements.firstOrNull()?.id
+            )
         }
     }
 
@@ -141,11 +147,19 @@ class SlidesViewModel(
 
     fun addSlide(layout: SlideLayoutPreset = SlideLayoutPreset.TITLE_CONTENT) {
         val deck = _uiState.value.deck ?: return
-        val newSlide = MonoSlide(title = "Slide ${deck.slides.size + 1}", layout = layout, elements = defaultElementsForLayout(layout))
+        val newSlide = MonoSlide(
+            title = "Slide ${deck.slides.size + 1}",
+            layout = layout,
+            elements = defaultElementsForLayout(layout)
+        )
         val insertIdx = (_uiState.value.activeSlideIndex + 1).coerceIn(0, deck.slides.size)
         val slides = deck.slides.toMutableList().apply { add(insertIdx, newSlide) }
         recordMacroStep("ADD_SLIDE")
-        updateDeck(deck.copy(slides = slides), activeIndex = insertIdx)
+        updateDeck(
+            deck = deck.copy(slides = slides),
+            activeIndex = insertIdx,
+            selectedElemId = newSlide.elements.firstOrNull()?.id
+        )
     }
 
     fun duplicateActiveSlide() {
@@ -156,34 +170,35 @@ class SlidesViewModel(
             id = UUID.randomUUID().toString(),
             elements = current.elements.map { it.copy(id = UUID.randomUUID().toString()) }
         )
-        val slides = deck.slides.toMutableList().apply { add(state.activeSlideIndex + 1, copy) }
-        updateDeck(deck.copy(slides = slides), activeIndex = state.activeSlideIndex + 1)
+        val insertIdx = (state.activeSlideIndex + 1).coerceIn(0, deck.slides.size)
+        val slides = deck.slides.toMutableList().apply { add(insertIdx, copy) }
+        updateDeck(
+            deck = deck.copy(slides = slides),
+            activeIndex = insertIdx,
+            selectedElemId = copy.elements.firstOrNull()?.id
+        )
     }
 
     fun deleteActiveSlide() {
         val state = _uiState.value
         val deck = state.deck ?: return
-        if (deck.slides.size <= 1) return
+        if (deck.slides.size <= 1) {
+            reportStatus("A presentation must keep at least 1 slide.")
+            return
+        }
         val slides = deck.slides.toMutableList().apply { removeAt(state.activeSlideIndex) }
-        updateDeck(deck.copy(slides = slides), activeIndex = state.activeSlideIndex.coerceIn(0, slides.lastIndex))
-    }
-
-    fun moveSlide(delta: Int) {
-        val state = _uiState.value
-        val deck = state.deck ?: return
-        val from = state.activeSlideIndex
-        val to = from + delta
-        if (to !in deck.slides.indices) return
-        val slides = deck.slides.toMutableList()
-        val item = slides.removeAt(from)
-        slides.add(to, item)
-        updateDeck(deck.copy(slides = slides), activeIndex = to)
+        val nextIdx = state.activeSlideIndex.coerceIn(0, slides.lastIndex)
+        updateDeck(
+            deck = deck.copy(slides = slides),
+            activeIndex = nextIdx,
+            selectedElemId = slides[nextIdx].elements.firstOrNull()?.id
+        )
     }
 
     fun addElement(kind: SlideElementKind) {
         val state = _uiState.value
         val deck = state.deck ?: return
-        val idx = state.activeSlideIndex
+        val idx = state.activeSlideIndex.coerceIn(0, deck.slides.lastIndex)
         val slide = deck.slides.getOrNull(idx) ?: return
         val nextZ = (slide.elements.maxOfOrNull { it.zOrder } ?: 0) + 1
         val element = when (kind) {
@@ -207,12 +222,13 @@ class SlidesViewModel(
         val slides = deck.slides.toMutableList().apply { set(idx, slide.copy(elements = slide.elements + element)) }
         recordMacroStep("INSERT:${kind.name}")
         updateDeck(deck.copy(slides = slides), selectedElemId = element.id)
+        _uiState.update { it.copy(activeDockTab = SlidesDockTab.EDIT) }
     }
 
     fun insertMediaFromUri(context: Context, uri: Uri, kind: SlideElementKind = SlideElementKind.IMAGE) {
         val state = _uiState.value
         val deck = state.deck ?: return
-        val idx = state.activeSlideIndex
+        val idx = state.activeSlideIndex.coerceIn(0, deck.slides.lastIndex)
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val dir = File(context.filesDir, "mono_media").apply { mkdirs() }
@@ -224,12 +240,13 @@ class SlidesViewModel(
                 val out = File(dir, "slide_${UUID.randomUUID()}.$ext")
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     FileOutputStream(out).use { fos -> input.copyTo(fos) }
-                } ?: error("Cannot read media")
+                } ?: error("Cannot read selected media")
                 out.absolutePath
             }.onSuccess { path ->
                 withContext(Dispatchers.Main) {
                     val latestDeck = _uiState.value.deck ?: deck
-                    val slide = latestDeck.slides.getOrNull(idx) ?: return@withContext
+                    val safeIdx = idx.coerceIn(0, latestDeck.slides.lastIndex)
+                    val slide = latestDeck.slides[safeIdx]
                     val elem = SlideElementModel(
                         kind = kind,
                         xRatio = 0.22f,
@@ -240,11 +257,16 @@ class SlidesViewModel(
                         imagePath = if (kind == SlideElementKind.IMAGE) path else null,
                         mediaPath = if (kind != SlideElementKind.IMAGE) path else null
                     )
-                    val slides = latestDeck.slides.toMutableList().apply { set(idx, slide.copy(elements = slide.elements + elem)) }
+                    val slides = latestDeck.slides.toMutableList().apply {
+                        set(safeIdx, slide.copy(elements = slide.elements + elem))
+                    }
                     updateDeck(latestDeck.copy(slides = slides), selectedElemId = elem.id)
+                    _uiState.update { it.copy(activeDockTab = SlidesDockTab.EDIT) }
                 }
             }.onFailure { err ->
-                withContext(Dispatchers.Main) { _uiState.update { it.copy(statusMessage = "Media import failed: ${err.message}") } }
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(statusMessage = "Media import failed: ${err.message ?: "unavailable"}") }
+                }
             }
         }
     }
@@ -252,30 +274,40 @@ class SlidesViewModel(
     fun insertMediaFile(path: String, kind: SlideElementKind = SlideElementKind.IMAGE) {
         val state = _uiState.value
         val deck = state.deck ?: return
-        val idx = state.activeSlideIndex
-        val slide = deck.slides.getOrNull(idx) ?: return
+        val idx = state.activeSlideIndex.coerceIn(0, deck.slides.lastIndex)
+        val slide = deck.slides[idx]
         val elem = SlideElementModel(
-            kind = kind, xRatio = 0.22f, yRatio = 0.24f, wRatio = 0.56f, hRatio = 0.50f,
+            kind = kind,
+            xRatio = 0.22f,
+            yRatio = 0.24f,
+            wRatio = 0.56f,
+            hRatio = 0.50f,
             imagePath = if (kind == SlideElementKind.IMAGE) path else null,
             mediaPath = if (kind != SlideElementKind.IMAGE) path else null
         )
         val slides = deck.slides.toMutableList().apply { set(idx, slide.copy(elements = slide.elements + elem)) }
         updateDeck(deck.copy(slides = slides), selectedElemId = elem.id)
+        _uiState.update { it.copy(activeDockTab = SlidesDockTab.EDIT) }
     }
 
-    fun updateSelectedElement(transform: (SlideElementModel) -> SlideElementModel) {
+    fun updateSelectedElement(
+        coalesceKey: String? = null,
+        transform: (SlideElementModel) -> SlideElementModel
+    ) {
         val state = _uiState.value
         val deck = state.deck ?: return
         val elemId = state.selectedElementId ?: return
-        val idx = state.activeSlideIndex
+        val idx = state.activeSlideIndex.coerceIn(0, deck.slides.lastIndex)
         val slide = deck.slides.getOrNull(idx) ?: return
         val updatedElements = slide.elements.map { if (it.id == elemId) transform(it) else it }
         val slides = deck.slides.toMutableList().apply { set(idx, slide.copy(elements = updatedElements)) }
-        updateDeck(deck.copy(slides = slides))
+        updateDeck(deck.copy(slides = slides), coalesceKey = coalesceKey)
     }
 
-    fun moveSelectedElementByDelta(dxRatio: Float, dyRatio: Float) {
-        updateSelectedElement {
+    fun moveSelectedElementByDelta(dxRatio: Float, dyRatio: Float, fromDrag: Boolean = false) {
+        if (!dxRatio.isFinite() || !dyRatio.isFinite()) return
+        val key = if (fromDrag) "drag_${_uiState.value.selectedElementId}" else null
+        updateSelectedElement(coalesceKey = key) {
             it.copy(
                 xRatio = (it.xRatio + dxRatio).coerceIn(0f, (1f - it.wRatio).coerceAtLeast(0.05f)),
                 yRatio = (it.yRatio + dyRatio).coerceIn(0f, (1f - it.hRatio).coerceAtLeast(0.05f))
@@ -297,7 +329,8 @@ class SlidesViewModel(
 
     fun bringForwardOrBack(forward: Boolean) {
         val s = _uiState.value
-        val slide = s.deck?.slides?.getOrNull(s.activeSlideIndex) ?: return
+        val deck = s.deck ?: return
+        val slide = deck.slides.getOrNull(s.activeSlideIndex) ?: return
         val maxZ = slide.elements.maxOfOrNull { it.zOrder } ?: 0
         val minZ = slide.elements.minOfOrNull { it.zOrder } ?: 0
         updateSelectedElement { it.copy(zOrder = if (forward) maxZ + 1 else minZ - 1) }
@@ -307,7 +340,7 @@ class SlidesViewModel(
         val state = _uiState.value
         val deck = state.deck ?: return
         val elemId = state.selectedElementId ?: return
-        val idx = state.activeSlideIndex
+        val idx = state.activeSlideIndex.coerceIn(0, deck.slides.lastIndex)
         val slide = deck.slides.getOrNull(idx) ?: return
         val remaining = slide.elements.filterNot { it.id == elemId }
         val slides = deck.slides.toMutableList().apply { set(idx, slide.copy(elements = remaining)) }
@@ -328,16 +361,18 @@ class SlidesViewModel(
     fun setSlideBackground(bgHex: String?, gradHex: String?) {
         val state = _uiState.value
         val deck = state.deck ?: return
-        val idx = state.activeSlideIndex
+        val idx = state.activeSlideIndex.coerceIn(0, deck.slides.lastIndex)
         val slide = deck.slides.getOrNull(idx) ?: return
-        val slides = deck.slides.toMutableList().apply { set(idx, slide.copy(backgroundColorHex = bgHex, backgroundGradientHex = gradHex)) }
+        val slides = deck.slides.toMutableList().apply {
+            set(idx, slide.copy(backgroundColorHex = bgHex, backgroundGradientHex = gradHex))
+        }
         updateDeck(deck.copy(slides = slides))
     }
 
     fun setLayout(layout: SlideLayoutPreset) {
         val state = _uiState.value
         val deck = state.deck ?: return
-        val idx = state.activeSlideIndex
+        val idx = state.activeSlideIndex.coerceIn(0, deck.slides.lastIndex)
         val slide = deck.slides.getOrNull(idx) ?: return
         val updated = slide.copy(layout = layout, elements = defaultElementsForLayout(layout))
         val slides = deck.slides.toMutableList().apply { set(idx, updated) }
@@ -347,7 +382,7 @@ class SlidesViewModel(
     fun setTransition(transition: SlideTransitionType, durationMs: Int? = null, sound: Boolean? = null, autoSec: Int? = null) {
         val state = _uiState.value
         val deck = state.deck ?: return
-        val idx = state.activeSlideIndex
+        val idx = state.activeSlideIndex.coerceIn(0, deck.slides.lastIndex)
         val slide = deck.slides.getOrNull(idx) ?: return
         val updated = slide.copy(
             transition = transition,
@@ -366,23 +401,11 @@ class SlidesViewModel(
     fun updateSpeakerNotes(notes: String) {
         val state = _uiState.value
         val deck = state.deck ?: return
-        val idx = state.activeSlideIndex
+        val idx = state.activeSlideIndex.coerceIn(0, deck.slides.lastIndex)
         val slide = deck.slides.getOrNull(idx) ?: return
         val slides = deck.slides.toMutableList().apply { set(idx, slide.copy(speakerNotes = notes)) }
-        updateDeck(deck.copy(slides = slides))
+        updateDeck(deck.copy(slides = slides), coalesceKey = "notes_$idx")
     }
-
-    fun addSlideComment(comment: String) {
-        if (comment.isBlank()) return
-        val state = _uiState.value
-        val deck = state.deck ?: return
-        val idx = state.activeSlideIndex
-        val slide = deck.slides.getOrNull(idx) ?: return
-        val slides = deck.slides.toMutableList().apply { set(idx, slide.copy(comments = slide.comments + comment.trim())) }
-        updateDeck(deck.copy(slides = slides))
-    }
-
-    fun toggleNotesPanel() = _uiState.update { it.copy(showNotes = !it.showNotes) }
 
     fun updateMaster(master: SlideMasterConfig) {
         val deck = _uiState.value.deck ?: return
@@ -408,7 +431,9 @@ class SlidesViewModel(
     fun updateSlideDuration(index: Int, durationSeconds: Int) {
         val deck = _uiState.value.deck ?: return
         val slide = deck.slides.getOrNull(index) ?: return
-        val slides = deck.slides.toMutableList().apply { set(index, slide.copy(durationSeconds = durationSeconds.coerceAtLeast(0))) }
+        val slides = deck.slides.toMutableList().apply {
+            set(index, slide.copy(durationSeconds = durationSeconds.coerceAtLeast(0)))
+        }
         updateDeck(deck.copy(slides = slides))
     }
 
@@ -450,7 +475,7 @@ class SlidesViewModel(
 
     fun toggleNarrationRecording(context: Context) {
         val deck = _uiState.value.deck ?: return
-        val idx = _uiState.value.activeSlideIndex
+        val idx = _uiState.value.activeSlideIndex.coerceIn(0, deck.slides.lastIndex)
         if (_uiState.value.isRecordingNarration) {
             runCatching {
                 mediaRecorder?.stop()
@@ -483,7 +508,10 @@ class SlidesViewModel(
                 narrationTempPath = out.absolutePath
                 _uiState.update { it.copy(isRecordingNarration = true, statusMessage = "Recording slide narration...") }
             }.onFailure { err ->
-                _uiState.update { it.copy(isRecordingNarration = false, statusMessage = "Narration failed: ${err.message}") }
+                runCatching { mediaRecorder?.release() }
+                mediaRecorder = null
+                narrationTempPath = null
+                _uiState.update { it.copy(isRecordingNarration = false, statusMessage = "Narration unavailable: ${err.message ?: "no microphone"}") }
             }
         }
     }
@@ -580,15 +608,29 @@ class SlidesViewModel(
 
     fun printDeck(context: Context) {
         val deck = _uiState.value.deck ?: return
-        val pdfFile = File(repository.storage.exportsDir, "${deck.title.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.pdf")
-        FileOutputStream(pdfFile).use { SlidePdfExporter.exportDeckToPdf(deck, it, includeNotes = true) }
-        if (!MonoPrintHelper.printPdfFile(context, deck.title, pdfFile)) {
-            _uiState.update { it.copy(statusMessage = "Android Print service unavailable") }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val safeName = deck.title.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "Presentation" }
+                repository.storage.exportsDir.mkdirs()
+                val pdfFile = File(repository.storage.exportsDir, "$safeName.pdf")
+                FileOutputStream(pdfFile).use { SlidePdfExporter.exportDeckToPdf(deck, it, includeNotes = true) }
+                pdfFile
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { pdfFile ->
+                    if (!MonoPrintHelper.printPdfFile(context, deck.title.ifBlank { "MonoSlides" }, pdfFile)) {
+                        _uiState.update { it.copy(statusMessage = "Android Print service unavailable") }
+                    }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = "Print failed: ${err.message ?: "error"}") }
+                }
+            }
         }
     }
 
     fun exportDeck(context: Context, uri: Uri, format: String, includeNotes: Boolean = true) {
         val deck = _uiState.value.deck ?: return
+        _uiState.update { it.copy(statusMessage = "Exporting .${format.uppercase()}...") }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 when (format) {
@@ -600,55 +642,99 @@ class SlidesViewModel(
                     } ?: error("Cannot open output ZIP")
                     "mp4" -> {
                         val tmp = File(context.cacheDir, "export_${UUID.randomUUID()}.mp4")
-                        SlideVideoExporter.exportDeckToMp4(deck, tmp)
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
-                            tmp.inputStream().use { it.copyTo(out) }
-                        } ?: error("Cannot open output MP4")
-                        tmp.delete()
+                        try {
+                            SlideVideoExporter.exportDeckToMp4(deck, tmp)
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                tmp.inputStream().use { it.copyTo(out) }
+                            } ?: error("Cannot open output MP4")
+                        } finally {
+                            runCatching { tmp.delete() }
+                        }
                     }
                 }
             }.onSuccess {
                 withContext(Dispatchers.Main) { _uiState.update { it.copy(statusMessage = "Exported .${format.uppercase()}") } }
             }.onFailure { err ->
-                withContext(Dispatchers.Main) { _uiState.update { it.copy(statusMessage = "Export failed: ${err.message}") } }
+                withContext(Dispatchers.Main) { _uiState.update { it.copy(statusMessage = "Export failed: ${err.message ?: "unsupported on device"}") } }
             }
         }
     }
 
     fun undo() {
         val current = _uiState.value.deck ?: return
-        val prev = undoStack.removeLastOrNull() ?: return
+        val prev = repository.sanitizePresentation(undoStack.removeLastOrNull() ?: return)
         redoStack.addLast(current)
-        _uiState.update { it.copy(deck = prev, canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty()) }
+        lastUndoCoalesceKey = null
+        _uiState.update { state ->
+            val nextSlideIdx = state.activeSlideIndex.coerceIn(0, prev.slides.lastIndex)
+            state.copy(
+                deck = prev,
+                activeSlideIndex = nextSlideIdx,
+                selectedElementId = prev.slides[nextSlideIdx].elements.firstOrNull()?.id,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty()
+            )
+        }
     }
 
     fun redo() {
         val current = _uiState.value.deck ?: return
-        val next = redoStack.removeLastOrNull() ?: return
+        val next = repository.sanitizePresentation(redoStack.removeLastOrNull() ?: return)
         undoStack.addLast(current)
-        _uiState.update { it.copy(deck = next, canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty()) }
+        lastUndoCoalesceKey = null
+        _uiState.update { state ->
+            val nextSlideIdx = state.activeSlideIndex.coerceIn(0, next.slides.lastIndex)
+            state.copy(
+                deck = next,
+                activeSlideIndex = nextSlideIdx,
+                selectedElementId = next.slides[nextSlideIdx].elements.firstOrNull()?.id,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty()
+            )
+        }
     }
 
     private fun updateDeck(
         deck: MonoPresentation,
         activeIndex: Int = _uiState.value.activeSlideIndex,
-        selectedElemId: String? = _uiState.value.selectedElementId
+        selectedElemId: String? = _uiState.value.selectedElementId,
+        coalesceKey: String? = null
     ) {
-        _uiState.value.deck?.let { prev ->
-            if (undoStack.size >= 40) undoStack.removeFirst()
-            undoStack.addLast(prev)
-            redoStack.clear()
+        val safeDeck = repository.sanitizePresentation(deck)
+        val nowMs = System.currentTimeMillis()
+        val shouldCoalesce = coalesceKey != null &&
+            coalesceKey == lastUndoCoalesceKey &&
+            (nowMs - lastUndoTimestampMs) < 900L &&
+            undoStack.isNotEmpty()
+
+        if (!shouldCoalesce) {
+            _uiState.value.deck?.let { prev ->
+                if (undoStack.size >= 40) undoStack.removeFirst()
+                undoStack.addLast(prev)
+                redoStack.clear()
+            }
         }
+        lastUndoTimestampMs = nowMs
+        lastUndoCoalesceKey = coalesceKey
+
+        val clampedIdx = activeIndex.coerceIn(0, safeDeck.slides.lastIndex)
         _uiState.update {
             it.copy(
-                deck = deck,
-                activeSlideIndex = activeIndex.coerceIn(0, deck.slides.lastIndex),
+                deck = safeDeck,
+                activeSlideIndex = clampedIdx,
                 selectedElementId = selectedElemId,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty(),
                 saveLabel = "Modified"
             )
         }
+
+        recoveryJob?.cancel()
+        recoveryJob = viewModelScope.launch {
+            delay(350)
+            runCatching { repository.savePresentationRecovery(safeDeck) }
+        }
+
         autosaveJob?.cancel()
         autosaveJob = viewModelScope.launch {
             delay(1500)
@@ -660,12 +746,20 @@ class SlidesViewModel(
         val deck = _uiState.value.deck ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(saveLabel = "Saving...") }
-            repository.savePresentation(deck)
+            runCatching { repository.savePresentation(deck) }
             _uiState.update { it.copy(saveLabel = "Saved locally") }
         }
     }
 
+    fun saveOnExit() {
+        val deck = _uiState.value.deck ?: return
+        recoveryJob?.cancel()
+        autosaveJob?.cancel()
+        repository.savePresentationAsync(deck)
+    }
+
     override fun onCleared() {
+        recoveryJob?.cancel()
         autosaveJob?.cancel()
         runCatching { mediaRecorder?.release() }
         super.onCleared()

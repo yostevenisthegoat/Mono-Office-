@@ -1,6 +1,7 @@
 package com.example.monooffice.features.writer
 
-import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +59,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +80,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.monooffice.core.designsystem.LocalMonoColors
@@ -143,8 +148,28 @@ fun WriterScreen(
         if (ok && uri != null) viewModel.insertImageFromUri(context, uri, "Captured Snapshot")
     }
 
+    val launchCameraCapture = {
+        runCatching {
+            val mediaDir = File(context.filesDir, "mono_media").apply { mkdirs() }
+            val photoFile = File(mediaDir, "cam_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+            pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        }.onFailure { err ->
+            viewModel.reportBanner("Camera unavailable: ${err.message ?: "error"}")
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            viewModel.reportBanner("Camera permission is required to capture snapshots.")
+        }
+    }
+
     val handleExit: () -> Unit = {
-        viewModel.saveNow()
+        viewModel.saveOnExit()
         onNavigateBack()
     }
     BackHandler(onBack = handleExit)
@@ -205,97 +230,108 @@ fun WriterScreen(
                 } else false
             }
     ) {
-        // Top Toolbar
+        // Top Toolbar (Mobile-Responsive)
         Surface(color = colors.secondaryBackground, border = BorderStroke(1.dp, colors.border)) {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = handleExit, modifier = Modifier.testTag("writer_back_button")) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.primaryText)
-                }
-                Column(modifier = Modifier.weight(1f).clickable { showTitleDialog = true }.padding(horizontal = 4.dp)) {
-                    Text(doc?.title ?: "Loading...", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = colors.primaryText, maxLines = 1)
-                    Text(state.saveStatus.label, style = MaterialTheme.typography.labelSmall, color = if (state.saveStatus == WriterSaveStatus.RECOVERED) colors.warning else colors.secondaryText)
-                }
-                IconButton(onClick = { viewModel.undo() }, enabled = state.canUndo, modifier = Modifier.testTag("writer_undo_button")) {
-                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = if (state.canUndo) colors.primaryText else colors.disabledText)
-                }
-                IconButton(onClick = { viewModel.redo() }, enabled = state.canRedo, modifier = Modifier.testTag("writer_redo_button")) {
-                    Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo", tint = if (state.canRedo) colors.primaryText else colors.disabledText)
-                }
-                IconButton(onClick = { viewModel.toggleFindBar() }, modifier = Modifier.testTag("writer_find_button")) {
-                    Icon(Icons.Outlined.Search, contentDescription = "Find & Replace", tint = colors.primaryText)
-                }
-                IconButton(onClick = { viewModel.saveNow() }, modifier = Modifier.testTag("writer_save_button")) {
-                    Icon(Icons.Outlined.Save, contentDescription = "Save now", tint = colors.accent)
-                }
-
-                Box {
-                    IconButton(onClick = { exportMenuOpen = true }, modifier = Modifier.testTag("writer_export_button")) {
-                        Icon(Icons.Outlined.FileDownload, contentDescription = "Export & Print", tint = colors.primaryText)
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isCompactToolbar = maxWidth < 600.dp
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = handleExit, modifier = Modifier.minimumInteractiveComponentSize().testTag("writer_back_button")) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.primaryText)
                     }
-                    DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
-                        val titleBase = (doc?.title ?: "Document").replace(Regex("[^a-zA-Z0-9_-]"), "_")
-                        listOf(
-                            "pdf" to "Export PDF (.pdf)",
-                            "docx" to "Export Word (.docx)",
-                            "odt" to "Export OpenDocument (.odt)",
-                            "rtf" to "Export Rich Text (.rtf)",
-                            "md" to "Export Markdown (.md)",
-                            "txt" to "Export Plain Text (.txt)",
-                            "modoc" to "Export Native (.modoc)"
-                        ).forEach { (fmt, label) ->
-                            DropdownMenuItem(text = { Text(label) }, onClick = {
-                                exportMenuOpen = false
-                                pendingExportFormat = fmt
-                                exportLauncher.launch("$titleBase.$fmt")
-                            })
+                    Column(modifier = Modifier.weight(1f).clickable { showTitleDialog = true }.padding(horizontal = 4.dp)) {
+                        Text(doc?.title ?: "Loading...", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = colors.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(state.saveStatus.label, style = MaterialTheme.typography.labelSmall, color = if (state.saveStatus == WriterSaveStatus.RECOVERED) colors.warning else colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { viewModel.undo() }, enabled = state.canUndo, modifier = Modifier.minimumInteractiveComponentSize().testTag("writer_undo_button")) {
+                        Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = if (state.canUndo) colors.primaryText else colors.disabledText)
+                    }
+                    IconButton(onClick = { viewModel.redo() }, enabled = state.canRedo, modifier = Modifier.minimumInteractiveComponentSize().testTag("writer_redo_button")) {
+                        Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo", tint = if (state.canRedo) colors.primaryText else colors.disabledText)
+                    }
+                    if (!isCompactToolbar) {
+                        IconButton(onClick = { viewModel.toggleFindBar() }, modifier = Modifier.minimumInteractiveComponentSize().testTag("writer_find_button")) {
+                            Icon(Icons.Outlined.Search, contentDescription = "Find & Replace", tint = colors.primaryText)
                         }
-                        DropdownMenuItem(
-                            text = { Text("Print Document") },
-                            leadingIcon = { Icon(Icons.Outlined.Print, null) },
-                            onClick = { exportMenuOpen = false; viewModel.printDocument(context) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Share PDF Locally") },
-                            leadingIcon = { Icon(Icons.Outlined.Share, null) },
-                            onClick = {
-                                exportMenuOpen = false
-                                val file = viewModel.prepareSharePdfFile()
-                                if (file != null) {
-                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "application/pdf"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(Intent.createChooser(intent, "Share PDF"))
-                                }
-                            }
-                        )
                     }
-                }
+                    IconButton(onClick = { viewModel.saveNow() }, modifier = Modifier.minimumInteractiveComponentSize().testTag("writer_save_button")) {
+                        Icon(Icons.Outlined.Save, contentDescription = "Save now", tint = colors.accent)
+                    }
 
-                Box {
-                    IconButton(onClick = { moreMenuOpen = true }) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "More options", tint = colors.primaryText)
-                    }
-                    DropdownMenu(expanded = moreMenuOpen, onDismissRequest = { moreMenuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Save Version Snapshot") },
-                            leadingIcon = { Icon(Icons.Outlined.History, null) },
-                            onClick = {
-                                moreMenuOpen = false
-                                val stamp = SimpleDateFormat("MMM d HH:mm", Locale.getDefault()).format(Date())
-                                viewModel.saveNow(versionLabel = "Snapshot $stamp")
+                    Box {
+                        if (!isCompactToolbar) {
+                            IconButton(onClick = { exportMenuOpen = true }, modifier = Modifier.minimumInteractiveComponentSize().testTag("writer_export_button")) {
+                                Icon(Icons.Outlined.FileDownload, contentDescription = "Export & Print", tint = colors.primaryText)
                             }
-                        )
-                        DropdownMenuItem(text = { Text("Version History (${versions.size})") }, onClick = { moreMenuOpen = false; showVersionDialog = true })
-                        DropdownMenuItem(
-                            text = { Text(if (doc?.readOnly == true) "Disable Read-Only" else "Enable Read-Only") },
-                            leadingIcon = { Icon(if (doc?.readOnly == true) Icons.Outlined.LockOpen else Icons.Outlined.Lock, null) },
-                            onClick = { moreMenuOpen = false; viewModel.toggleReadOnly() }
-                        )
-                        DropdownMenuItem(text = { Text("Properties, Password & Sign") }, onClick = { moreMenuOpen = false; showSecurityPropsDialog = true })
-                        DropdownMenuItem(text = { Text("Rename Document") }, onClick = { moreMenuOpen = false; showTitleDialog = true })
+                        }
+                        DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
+                            val titleBase = (doc?.title ?: "Document").ifBlank { "Document" }.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                            listOf(
+                                "pdf" to "Export PDF (.pdf)",
+                                "docx" to "Export Word (.docx)",
+                                "odt" to "Export OpenDocument (.odt)",
+                                "rtf" to "Export Rich Text (.rtf)",
+                                "md" to "Export Markdown (.md)",
+                                "txt" to "Export Plain Text (.txt)",
+                                "modoc" to "Export Native (.modoc)"
+                            ).forEach { (fmt, label) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    exportMenuOpen = false
+                                    pendingExportFormat = fmt
+                                    exportLauncher.launch("$titleBase.$fmt")
+                                })
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Print Document") },
+                                leadingIcon = { Icon(Icons.Outlined.Print, null) },
+                                onClick = { exportMenuOpen = false; viewModel.printDocument(context) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share PDF Locally") },
+                                leadingIcon = { Icon(Icons.Outlined.Share, null) },
+                                onClick = {
+                                    exportMenuOpen = false
+                                    viewModel.sharePdfDocument(context)
+                                }
+                            )
+                        }
+                    }
+
+                    Box {
+                        IconButton(onClick = { moreMenuOpen = true }, modifier = Modifier.minimumInteractiveComponentSize().testTag("writer_more_button")) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "More options", tint = colors.primaryText)
+                        }
+                        DropdownMenu(expanded = moreMenuOpen, onDismissRequest = { moreMenuOpen = false }) {
+                            if (isCompactToolbar) {
+                                DropdownMenuItem(
+                                    text = { Text("Find & Replace") },
+                                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                                    onClick = { moreMenuOpen = false; viewModel.toggleFindBar() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export & Print...") },
+                                    leadingIcon = { Icon(Icons.Outlined.FileDownload, null) },
+                                    onClick = { moreMenuOpen = false; exportMenuOpen = true }
+                                )
+                                HorizontalDivider()
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Save Version Snapshot") },
+                                leadingIcon = { Icon(Icons.Outlined.History, null) },
+                                onClick = {
+                                    moreMenuOpen = false
+                                    val stamp = SimpleDateFormat("MMM d HH:mm", Locale.getDefault()).format(Date())
+                                    viewModel.saveNow(versionLabel = "Snapshot $stamp")
+                                }
+                            )
+                            DropdownMenuItem(text = { Text("Version History (${versions.size})") }, onClick = { moreMenuOpen = false; showVersionDialog = true })
+                            DropdownMenuItem(
+                                text = { Text(if (doc?.readOnly == true) "Disable Read-Only" else "Enable Read-Only") },
+                                leadingIcon = { Icon(if (doc?.readOnly == true) Icons.Outlined.LockOpen else Icons.Outlined.Lock, null) },
+                                onClick = { moreMenuOpen = false; viewModel.toggleReadOnly() }
+                            )
+                            DropdownMenuItem(text = { Text("Properties, Password & Sign") }, onClick = { moreMenuOpen = false; showSecurityPropsDialog = true })
+                            DropdownMenuItem(text = { Text("Rename Document") }, onClick = { moreMenuOpen = false; showTitleDialog = true })
+                        }
                     }
                 }
             }
@@ -305,8 +341,8 @@ fun WriterScreen(
             MonoSurfaceCard(elevated = true, borderColor = colors.accent.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(state.bannerMessage!!, style = MaterialTheme.typography.bodySmall, color = colors.primaryText, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { viewModel.dismissBanner() }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = colors.secondaryText, modifier = Modifier.size(16.dp))
+                    IconButton(onClick = { viewModel.dismissBanner() }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = colors.secondaryText, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -342,11 +378,11 @@ fun WriterScreen(
                 onOpenHeaderFooter = { showHeaderFooterDialog = true },
                 onInsertImage = { imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onInsertScreenshot = {
-                    val mediaDir = File(context.filesDir, "mono_media").apply { mkdirs() }
-                    val photoFile = File(mediaDir, "cam_${System.currentTimeMillis()}.jpg")
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
-                    pendingCameraUri = uri
-                    cameraLauncher.launch(uri)
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        launchCameraCapture()
+                    } else {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
                 },
                 onOpenSpecialInsert = { showSpecialInsertDialog = true },
                 onOpenFootnotes = { showFootnoteDialog = true },
@@ -479,8 +515,8 @@ fun WriterScreen(
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 HorizontalDivider(modifier = Modifier.weight(1f).padding(vertical = 8.dp), color = paperSubtle.copy(alpha = 0.45f))
                                                 if (!effectiveReadOnly) {
-                                                    IconButton(onClick = { viewModel.deleteBlock(block.id) }, modifier = Modifier.size(24.dp)) {
-                                                        Icon(Icons.Outlined.Delete, contentDescription = "Remove divider", tint = paperSubtle, modifier = Modifier.size(14.dp))
+                                                    IconButton(onClick = { viewModel.deleteBlock(block.id) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                                        Icon(Icons.Outlined.Delete, contentDescription = "Remove divider", tint = paperSubtle, modifier = Modifier.size(16.dp))
                                                     }
                                                 }
                                             }
@@ -492,8 +528,8 @@ fun WriterScreen(
                                             ) {
                                                 Text(if (block.kind == DocBlockKind.SECTION_BREAK) "SECTION BREAK" else "PAGE BREAK", style = MaterialTheme.typography.labelSmall, color = paperSubtle)
                                                 if (!effectiveReadOnly) {
-                                                    IconButton(onClick = { viewModel.deleteBlock(block.id) }, modifier = Modifier.size(22.dp)) {
-                                                        Icon(Icons.Outlined.Close, contentDescription = "Remove break", tint = paperSubtle, modifier = Modifier.size(14.dp))
+                                                    IconButton(onClick = { viewModel.deleteBlock(block.id) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                                        Icon(Icons.Outlined.Close, contentDescription = "Remove break", tint = paperSubtle, modifier = Modifier.size(16.dp))
                                                     }
                                                 }
                                             }

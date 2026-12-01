@@ -16,6 +16,7 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -50,6 +51,7 @@ data class BackupManifest(
 
 class LocalStorageManager(private val context: Context) {
 
+    private val writeLock = Any()
     private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
     private val manifestAdapter = moshi.adapter(PackageManifest::class.java)
     private val backupManifestAdapter = moshi.adapter(BackupManifest::class.java)
@@ -79,7 +81,7 @@ class LocalStorageManager(private val context: Context) {
         createdAt: Long,
         updatedAt: Long,
         contentJson: String
-    ): Pair<Long, String> {
+    ): Pair<Long, String> = synchronized(writeLock) {
         val contentBytes = contentJson.toByteArray(Charsets.UTF_8)
         val sha = sha256Hex(contentBytes)
         val manifest = PackageManifest(
@@ -94,26 +96,29 @@ class LocalStorageManager(private val context: Context) {
         val mimeBytes = type.mimeType.toByteArray(Charsets.UTF_8)
 
         targetFile.parentFile?.mkdirs()
-        val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
-        ZipOutputStream(FileOutputStream(tmpFile)).use { zos ->
-            zos.putNextEntry(ZipEntry("mimetype"))
-            zos.write(mimeBytes)
-            zos.closeEntry()
+        val tmpFile = File(targetFile.parentFile, "${targetFile.name}.${UUID.randomUUID()}.tmp")
+        try {
+            ZipOutputStream(FileOutputStream(tmpFile)).use { zos ->
+                zos.putNextEntry(ZipEntry("mimetype"))
+                zos.write(mimeBytes)
+                zos.closeEntry()
 
-            zos.putNextEntry(ZipEntry("manifest.json"))
-            zos.write(manifestBytes)
-            zos.closeEntry()
+                zos.putNextEntry(ZipEntry("manifest.json"))
+                zos.write(manifestBytes)
+                zos.closeEntry()
 
-            zos.putNextEntry(ZipEntry("content.json"))
-            zos.write(contentBytes)
-            zos.closeEntry()
+                zos.putNextEntry(ZipEntry("content.json"))
+                zos.write(contentBytes)
+                zos.closeEntry()
+            }
+            if (targetFile.exists()) targetFile.delete()
+            if (!tmpFile.renameTo(targetFile)) {
+                tmpFile.copyTo(targetFile, overwrite = true)
+            }
+        } finally {
+            runCatching { if (tmpFile.exists()) tmpFile.delete() }
         }
-        if (targetFile.exists()) targetFile.delete()
-        if (!tmpFile.renameTo(targetFile)) {
-            tmpFile.copyTo(targetFile, overwrite = true)
-            tmpFile.delete()
-        }
-        return targetFile.length() to sha
+        targetFile.length() to sha
     }
 
     fun readPackage(file: File): LoadedPackage? {

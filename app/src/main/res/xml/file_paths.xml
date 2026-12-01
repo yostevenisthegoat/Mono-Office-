@@ -2,5 +2,8 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="mono_documents" path="mono_documents/" />
     <files-path name="mono_exports" path="mono_exports/" />
+    <files-path name="mono_media" path="mono_media/" />
+    <files-path name="publish_media" path="publish_media/" />
+    <files-path name="monodata_attachments" path="monodata_attachments/" />
     <cache-path name="mono_cache" path="." />
 </paths>

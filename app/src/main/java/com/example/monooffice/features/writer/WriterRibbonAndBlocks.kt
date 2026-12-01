@@ -51,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -481,8 +482,8 @@ fun WriterSpecialBlockCard(
                     color = if (block.kind == DocBlockKind.COVER_PAGE) Color.White.copy(alpha = 0.8f) else blockAccent
                 )
                 if (!readOnly) {
-                    IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
-                        Icon(Icons.Outlined.Delete, contentDescription = "Remove block", tint = if (block.kind == DocBlockKind.COVER_PAGE) Color.White else paperSubtle, modifier = Modifier.size(15.dp))
+                    IconButton(onClick = onDelete, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(Icons.Outlined.Delete, contentDescription = "Remove block", tint = if (block.kind == DocBlockKind.COVER_PAGE) Color.White else paperSubtle, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -739,8 +740,8 @@ fun EditableTableBlock(
         }
         if (!readOnly) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Remove table", tint = paperFg.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                IconButton(onClick = onDelete, modifier = Modifier.minimumInteractiveComponentSize()) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Remove table", tint = paperFg.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
                 }
             }
         }

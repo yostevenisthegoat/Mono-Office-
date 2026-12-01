@@ -13,15 +13,24 @@ import com.example.monooffice.engines.monodoc.MonoDocDocument
 import com.example.monooffice.engines.monodoc.MonoDocEngine
 import com.example.monooffice.engines.monodoc.PageSettings
 import com.example.monooffice.engines.monodoc.PageSizePreset
+import com.example.monooffice.engines.mononote.MonoNotePage
+import com.example.monooffice.engines.mononote.MonoNoteSection
 import com.example.monooffice.engines.mononote.MonoNotebook
 import com.example.monooffice.engines.monosheet.FormulaEngine
 import com.example.monooffice.engines.monosheet.MonoWorkbook
 import com.example.monooffice.engines.monoslide.MonoPresentation
+import com.example.monooffice.engines.monoslide.MonoSlide
+import com.example.monooffice.engines.monoslide.SlideLayoutPreset
+import com.example.monooffice.engines.monoslide.defaultElementsForLayout
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -33,6 +42,7 @@ class MonoRepository(
     val docEngine: MonoDocEngine = MonoDocEngine(),
     val formulaEngine: FormulaEngine = FormulaEngine()
 ) {
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
     private val slideAdapter = moshi.adapter(MonoPresentation::class.java)
     private val noteAdapter = moshi.adapter(MonoNotebook::class.java)
@@ -224,35 +234,105 @@ class MonoRepository(
 
     suspend fun loadPresentation(id: String): MonoPresentation? = withContext(Dispatchers.IO) {
         val meta = db.documentDao().getById(id) ?: return@withContext null
-        val json = storage.readPackage(File(meta.filePath))?.contentJson ?: return@withContext null
-        runCatching { slideAdapter.fromJson(json) }.getOrNull()
+        val rec = storage.readRecoverySnapshot(id, MonoDocumentType.SLIDES)
+        val recDeck = rec?.contentJson?.let { json -> runCatching { slideAdapter.fromJson(json) }.getOrNull() }
+        if (recDeck != null) {
+            return@withContext sanitizePresentation(recDeck)
+        }
+        if (rec != null) {
+            storage.clearRecoverySnapshot(id, MonoDocumentType.SLIDES)
+        }
+        val pkgJson = storage.readPackage(File(meta.filePath))?.contentJson ?: return@withContext null
+        val parsed = runCatching { slideAdapter.fromJson(pkgJson) }.getOrNull() ?: return@withContext null
+        sanitizePresentation(parsed)
     }
 
-    suspend fun savePresentation(deck: MonoPresentation) = withContext(Dispatchers.IO) {
-        val existing = db.documentDao().getById(deck.id) ?: return@withContext
+    fun sanitizePresentation(deck: MonoPresentation): MonoPresentation {
+        val seenSlideIds = HashSet<String>()
+        val safeSlides = deck.slides.ifEmpty {
+            listOf(
+                MonoSlide(
+                    title = "Title Slide",
+                    layout = SlideLayoutPreset.TITLE,
+                    elements = defaultElementsForLayout(SlideLayoutPreset.TITLE)
+                )
+            )
+        }.map { slide ->
+            val slideId = slide.id.takeIf { it.isNotBlank() && seenSlideIds.add(it) }
+                ?: UUID.randomUUID().toString().also { seenSlideIds.add(it) }
+            val seenElemIds = HashSet<String>()
+            slide.copy(
+                id = slideId,
+                elements = slide.elements.map { el ->
+                    val elId = el.id.takeIf { it.isNotBlank() && seenElemIds.add(it) }
+                        ?: UUID.randomUUID().toString().also { seenElemIds.add(it) }
+                    el.copy(
+                        id = elId,
+                        xRatio = if (el.xRatio.isFinite()) el.xRatio.coerceIn(0f, 0.96f) else 0.08f,
+                        yRatio = if (el.yRatio.isFinite()) el.yRatio.coerceIn(0f, 0.96f) else 0.12f,
+                        wRatio = if (el.wRatio.isFinite()) el.wRatio.coerceIn(0.05f, 1f) else 0.4f,
+                        hRatio = if (el.hRatio.isFinite()) el.hRatio.coerceIn(0.03f, 1f) else 0.2f,
+                        fontSizeSp = if (el.fontSizeSp.isFinite()) el.fontSizeSp.coerceIn(8f, 72f) else 18f,
+                        opacity = if (el.opacity.isFinite()) el.opacity.coerceIn(0.1f, 1f) else 1f,
+                        rotationDeg = if (el.rotationDeg.isFinite()) el.rotationDeg else 0f,
+                        chartData = el.chartData.map { v -> if (v.isFinite()) v.coerceAtLeast(0f) else 0f },
+                        tableRows = el.tableRows.filter { it.isNotEmpty() }
+                    )
+                }
+            )
+        }
+        return deck.copy(slides = safeSlides)
+    }
+
+    suspend fun savePresentation(deck: MonoPresentation) = withContext(Dispatchers.IO + NonCancellable) {
+        val safeDeck = sanitizePresentation(deck)
+        val existing = db.documentDao().getById(safeDeck.id) ?: return@withContext
         val now = System.currentTimeMillis()
-        val json = slideAdapter.toJson(deck)
-        val file = storage.documentFile(deck.id, MonoDocumentType.SLIDES)
-        val (size, sha) = storage.writePackage(file, deck.id, MonoDocumentType.SLIDES, deck.title, existing.createdAt, now, json)
+        val json = slideAdapter.toJson(safeDeck)
+        val file = storage.documentFile(safeDeck.id, MonoDocumentType.SLIDES)
+        val (size, sha) = storage.writePackage(file, safeDeck.id, MonoDocumentType.SLIDES, safeDeck.title, existing.createdAt, now, json)
         db.documentDao().upsert(
             existing.copy(
-                title = deck.title,
+                title = safeDeck.title,
                 filePath = file.absolutePath,
                 sizeBytes = size,
                 updatedAt = now,
-                previewSnippet = "${deck.slides.size} slide(s) • ${deck.theme.label}",
+                previewSnippet = "${safeDeck.slides.size} slide(s) • ${safeDeck.theme.label}",
                 checksumSha256 = sha
             )
         )
+        storage.clearRecoverySnapshot(safeDeck.id, MonoDocumentType.SLIDES)
     }
+
+    suspend fun savePresentationRecovery(deck: MonoPresentation) = withContext(Dispatchers.IO) {
+        val existing = db.documentDao().getById(deck.id) ?: return@withContext
+        storage.writeRecoverySnapshot(
+            docId = deck.id,
+            type = MonoDocumentType.SLIDES,
+            title = deck.title,
+            createdAt = existing.createdAt,
+            contentJson = slideAdapter.toJson(sanitizePresentation(deck))
+        )
+    }
+
+    fun saveWriterDocumentAsync(doc: MonoDocDocument) { ioScope.launch { runCatching { saveWriterDocument(doc) } } }
+    fun saveWorkbookAsync(wb: MonoWorkbook) { ioScope.launch { runCatching { saveWorkbook(wb) } } }
+    fun savePresentationAsync(deck: MonoPresentation) { ioScope.launch { runCatching { savePresentation(deck) } } }
+    fun saveNotebookAsync(nb: MonoNotebook) { ioScope.launch { runCatching { saveNotebook(nb) } } }
 
     suspend fun loadNotebook(id: String): MonoNotebook? = withContext(Dispatchers.IO) {
         val meta = db.documentDao().getById(id) ?: return@withContext null
         val json = storage.readPackage(File(meta.filePath))?.contentJson ?: return@withContext null
-        runCatching { noteAdapter.fromJson(json) }.getOrNull()
+        val parsed = runCatching { noteAdapter.fromJson(json) }.getOrNull() ?: return@withContext null
+        val safeSections = parsed.sections.ifEmpty {
+            listOf(MonoNoteSection(name = "General", pages = listOf(MonoNotePage(title = "Untitled Page"))))
+        }.map { sec ->
+            sec.copy(pages = sec.pages.ifEmpty { listOf(MonoNotePage(title = "Untitled Page")) })
+        }
+        parsed.copy(sections = safeSections)
     }
 
-    suspend fun saveNotebook(notebook: MonoNotebook) = withContext(Dispatchers.IO) {
+    suspend fun saveNotebook(notebook: MonoNotebook) = withContext(Dispatchers.IO + NonCancellable) {
         val existing = db.documentDao().getById(notebook.id) ?: return@withContext
         val now = System.currentTimeMillis()
         val json = noteAdapter.toJson(notebook)

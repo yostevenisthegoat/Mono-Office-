@@ -261,7 +261,10 @@ fun SettingsScreen(
                     }
 
                     Text("DEFAULT PAGE SIZE", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         PageSizePreset.entries.forEach { preset ->
                             FilterChip(
                                 selected = prefs.defaultPageSize == preset,
@@ -284,7 +287,10 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.secondaryText
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Button(
                             onClick = onCreateLocalBackup,
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
@@ -335,7 +341,7 @@ fun SettingsScreen(
                         Text("Privacy & Open-Source Guarantee", style = MaterialTheme.typography.titleSmall, color = colors.primaryText)
                     }
                     Text(
-                        text = "• MonoOffice v3.0.0 (Apache License 2.0)\n" +
+                        text = "• Mono Office V1.0 (build #1) (Apache License 2.0)\n" +
                             "• 6 Core Apps: MonoDocs, MonoSheet, MonoSlides, MonoNotes, MonoPublish, MonoData\n" +
                             "• Zero INTERNET permission in AndroidManifest.xml\n" +
                             "• Zero ads, zero subscriptions, zero telemetry\n" +

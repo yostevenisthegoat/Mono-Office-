@@ -14,6 +14,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.example.monooffice.core.database.UserSqlSandbox
+import com.example.monooffice.core.media.MonoBitmapUtils
 import com.example.monooffice.core.proof.MonoProofingEngine
 import com.example.monooffice.core.proof.ProofingReport
 import com.example.monooffice.engines.monosheet.MonoWorkbook
@@ -447,7 +448,7 @@ object MonoPublishRenderer {
                     val rect = RectF(left, top, left + w, top + h)
                     val imgFile = el.imagePath?.let { File(it) }
                     if (imgFile != null && imgFile.exists()) {
-                        val imgBmp = BitmapFactory.decodeFile(imgFile.absolutePath)
+                        val imgBmp = MonoBitmapUtils.decodeSampledBitmap(imgFile.absolutePath, 1024, 1024)
                         if (imgBmp != null) {
                             canvas.save()
                             canvas.clipRect(rect)
@@ -460,6 +461,7 @@ object MonoPublishRenderer {
                                 top + h + (h * (zoom - 1f) / 2f)
                             )
                             canvas.drawBitmap(imgBmp, null, dst, drawPaint)
+                            imgBmp.recycle()
                             canvas.restore()
                         } else {
                             canvas.drawRect(rect, fillPaint)

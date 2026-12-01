@@ -11,6 +11,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.outlined.FormatPaint
 import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material.icons.outlined.FormatUnderlined
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.AlertDialog
@@ -63,6 +65,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -109,6 +112,7 @@ fun SheetsScreen(
     val context = LocalContext.current
 
     var exportMenuOpen by remember { mutableStateOf(false) }
+    var moreMenuOpen by remember { mutableStateOf(false) }
     var pendingFormat by remember { mutableStateOf("csv") }
     var showPivotDialog by remember { mutableStateOf(false) }
     var showConditionalDialog by remember { mutableStateOf(false) }
@@ -135,7 +139,7 @@ fun SheetsScreen(
     }
 
     val handleExit: () -> Unit = {
-        viewModel.saveNow()
+        viewModel.saveOnExit()
         onNavigateBack()
     }
     BackHandler(onBack = handleExit)
@@ -176,62 +180,95 @@ fun SheetsScreen(
             .background(colors.background)
             .imePadding()
     ) {
-        // Top Toolbar
+        // Top Toolbar (Mobile-Responsive)
         Surface(color = colors.secondaryBackground, border = BorderStroke(1.dp, colors.border)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = handleExit, modifier = Modifier.testTag("sheets_back_button")) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.primaryText)
-                }
-                Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                    Text(
-                        text = workbook?.title ?: "Loading...",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.primaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = state.saveLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.secondaryText
-                    )
-                }
-                IconButton(onClick = { showFindReplaceDialog = true }) {
-                    Icon(Icons.Outlined.FindReplace, "Find and Replace", tint = colors.primaryText)
-                }
-                IconButton(onClick = { viewModel.printWorkbook(context) }) {
-                    Icon(Icons.Outlined.Print, "Print", tint = colors.primaryText)
-                }
-                IconButton(onClick = { viewModel.undo() }, enabled = state.canUndo) {
-                    Icon(Icons.AutoMirrored.Outlined.Undo, "Undo", tint = if (state.canUndo) colors.primaryText else colors.disabledText)
-                }
-                IconButton(onClick = { viewModel.redo() }, enabled = state.canRedo) {
-                    Icon(Icons.AutoMirrored.Outlined.Redo, "Redo", tint = if (state.canRedo) colors.primaryText else colors.disabledText)
-                }
-                IconButton(onClick = { viewModel.saveNow() }, modifier = Modifier.testTag("sheets_save_button")) {
-                    Icon(Icons.Outlined.Save, "Save", tint = colors.sheetsAccent)
-                }
-                Box {
-                    IconButton(onClick = { exportMenuOpen = true }) {
-                        Icon(Icons.Outlined.FileDownload, "Export", tint = colors.primaryText)
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isCompactToolbar = maxWidth < 600.dp
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = handleExit, modifier = Modifier.minimumInteractiveComponentSize().testTag("sheets_back_button")) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.primaryText)
                     }
-                    DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
-                        val base = (workbook?.title ?: "Sheet").replace(Regex("[^a-zA-Z0-9_-]"), "_")
-                        DropdownMenuItem(text = { Text("Export PDF (.pdf)") }, onClick = {
-                            exportMenuOpen = false; pendingFormat = "pdf"; exportLauncher.launch("$base.pdf")
-                        })
-                        DropdownMenuItem(text = { Text("Export CSV (.csv)") }, onClick = {
-                            exportMenuOpen = false; pendingFormat = "csv"; exportLauncher.launch("$base.csv")
-                        })
-                        DropdownMenuItem(text = { Text("Export TSV (.tsv)") }, onClick = {
-                            exportMenuOpen = false; pendingFormat = "tsv"; exportLauncher.launch("$base.tsv")
-                        })
-                        DropdownMenuItem(text = { Text("Export Native (.mosheet)") }, onClick = {
-                            exportMenuOpen = false; pendingFormat = "mosheet"; exportLauncher.launch("$base.mosheet")
-                        })
+                    Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                        Text(
+                            text = workbook?.title ?: "Loading...",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.primaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = state.saveLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.secondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (!isCompactToolbar) {
+                        IconButton(onClick = { showFindReplaceDialog = true }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                            Icon(Icons.Outlined.FindReplace, "Find and Replace", tint = colors.primaryText)
+                        }
+                        IconButton(onClick = { viewModel.printWorkbook(context) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                            Icon(Icons.Outlined.Print, "Print", tint = colors.primaryText)
+                        }
+                    }
+                    IconButton(onClick = { viewModel.undo() }, enabled = state.canUndo, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(Icons.AutoMirrored.Outlined.Undo, "Undo", tint = if (state.canUndo) colors.primaryText else colors.disabledText)
+                    }
+                    IconButton(onClick = { viewModel.redo() }, enabled = state.canRedo, modifier = Modifier.minimumInteractiveComponentSize()) {
+                        Icon(Icons.AutoMirrored.Outlined.Redo, "Redo", tint = if (state.canRedo) colors.primaryText else colors.disabledText)
+                    }
+                    IconButton(onClick = { viewModel.saveNow() }, modifier = Modifier.minimumInteractiveComponentSize().testTag("sheets_save_button")) {
+                        Icon(Icons.Outlined.Save, "Save", tint = colors.sheetsAccent)
+                    }
+                    Box {
+                        if (!isCompactToolbar) {
+                            IconButton(onClick = { exportMenuOpen = true }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.Outlined.FileDownload, "Export", tint = colors.primaryText)
+                            }
+                        }
+                        DropdownMenu(expanded = exportMenuOpen, onDismissRequest = { exportMenuOpen = false }) {
+                            val base = (workbook?.title ?: "Sheet").ifBlank { "Sheet" }.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                            DropdownMenuItem(text = { Text("Export PDF (.pdf)") }, onClick = {
+                                exportMenuOpen = false; pendingFormat = "pdf"; exportLauncher.launch("$base.pdf")
+                            })
+                            DropdownMenuItem(text = { Text("Export CSV (.csv)") }, onClick = {
+                                exportMenuOpen = false; pendingFormat = "csv"; exportLauncher.launch("$base.csv")
+                            })
+                            DropdownMenuItem(text = { Text("Export TSV (.tsv)") }, onClick = {
+                                exportMenuOpen = false; pendingFormat = "tsv"; exportLauncher.launch("$base.tsv")
+                            })
+                            DropdownMenuItem(text = { Text("Export Native (.mosheet)") }, onClick = {
+                                exportMenuOpen = false; pendingFormat = "mosheet"; exportLauncher.launch("$base.mosheet")
+                            })
+                        }
+                    }
+                    if (isCompactToolbar) {
+                        Box {
+                            IconButton(onClick = { moreMenuOpen = true }, modifier = Modifier.minimumInteractiveComponentSize().testTag("sheets_more_button")) {
+                                Icon(Icons.Outlined.MoreVert, "More actions", tint = colors.primaryText)
+                            }
+                            DropdownMenu(expanded = moreMenuOpen, onDismissRequest = { moreMenuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Find & Replace") },
+                                    leadingIcon = { Icon(Icons.Outlined.FindReplace, null) },
+                                    onClick = { moreMenuOpen = false; showFindReplaceDialog = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Print Workbook") },
+                                    leadingIcon = { Icon(Icons.Outlined.Print, null) },
+                                    onClick = { moreMenuOpen = false; viewModel.printWorkbook(context) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export...") },
+                                    leadingIcon = { Icon(Icons.Outlined.FileDownload, null) },
+                                    onClick = { moreMenuOpen = false; exportMenuOpen = true }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -399,7 +436,7 @@ fun SheetsScreen(
 
                 IconButton(
                     onClick = { viewModel.commitFormulaDraft() },
-                    modifier = Modifier.size(36.dp).testTag("sheets_apply_formula")
+                    modifier = Modifier.minimumInteractiveComponentSize().testTag("sheets_apply_formula")
                 ) {
                     Icon(Icons.Outlined.Check, contentDescription = "Apply cell value", tint = colors.sheetsAccent)
                 }
@@ -600,7 +637,7 @@ fun SheetsScreen(
                                 )
                             }
                         }
-                        IconButton(onClick = { viewModel.addSheet() }, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = { viewModel.addSheet() }, modifier = Modifier.minimumInteractiveComponentSize()) {
                             Icon(Icons.Outlined.Add, contentDescription = "Add sheet", tint = colors.primaryText, modifier = Modifier.size(18.dp))
                         }
                         TextButton(onClick = { showRenameSheetDialog = true }) { Text("Rename Sheet") }

@@ -1,6 +1,6 @@
 package com.example.monooffice.features.writer
 
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,11 +36,13 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,12 +56,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.monooffice.core.designsystem.LocalMonoColors
 import com.example.monooffice.core.designsystem.MonoTagChip
+import com.example.monooffice.core.media.MonoBitmapUtils
 import com.example.monooffice.core.model.DocumentMetadata
 import com.example.monooffice.engines.monodoc.DocBlock
 import com.example.monooffice.engines.monodoc.MailMergeEngine
 import com.example.monooffice.engines.monodoc.MonoDocDocument
 import com.example.monooffice.engines.monodoc.RevisionStatus
-import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun WriterImageBlock(
@@ -71,10 +75,9 @@ fun WriterImageBlock(
 ) {
     val colors = LocalMonoColors.current
     var editOpen by remember { mutableStateOf(false) }
-    val bitmap = remember(block.imagePath) {
-        block.imagePath?.let { path ->
-            val f = File(path)
-            if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+    val bitmap by produceState<Bitmap?>(initialValue = null, block.imagePath) {
+        value = withContext(Dispatchers.IO) {
+            block.imagePath?.let { MonoBitmapUtils.decodeSampledBitmap(it, 1024, 1024) }
         }
     }
 
@@ -82,9 +85,10 @@ fun WriterImageBlock(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (bitmap != null) {
+        val loadedBitmap = bitmap
+        if (loadedBitmap != null) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = loadedBitmap.asImageBitmap(),
                 contentDescription = block.imageCaption.ifBlank { "Document image" },
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
@@ -320,10 +324,10 @@ fun WriterRevisionsDialog(
                                     )
                                     if (rev.status == RevisionStatus.PENDING) {
                                         Row {
-                                            IconButton(onClick = { onAccept(rev.id) }, modifier = Modifier.size(30.dp)) {
+                                            IconButton(onClick = { onAccept(rev.id) }, modifier = Modifier.minimumInteractiveComponentSize()) {
                                                 Icon(Icons.Outlined.Check, contentDescription = "Accept", tint = colors.success, modifier = Modifier.size(18.dp))
                                             }
-                                            IconButton(onClick = { onReject(rev.id) }, modifier = Modifier.size(30.dp)) {
+                                            IconButton(onClick = { onReject(rev.id) }, modifier = Modifier.minimumInteractiveComponentSize()) {
                                                 Icon(Icons.Outlined.Close, contentDescription = "Reject", tint = colors.danger, modifier = Modifier.size(18.dp))
                                             }
                                         }

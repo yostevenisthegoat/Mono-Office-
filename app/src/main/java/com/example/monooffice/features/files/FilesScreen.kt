@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +57,7 @@ import com.example.monooffice.core.model.MonoDocumentType
 import com.example.monooffice.features.home.DashboardUiState
 import com.example.monooffice.features.home.DocumentListRow
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FilesScreen(
     state: DashboardUiState,
@@ -73,6 +76,8 @@ fun FilesScreen(
     val colors = LocalMonoColors.current
     val context = LocalContext.current
     var showNewFolderDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<DocumentMetadata?>(null) }
+    var moveTarget by remember { mutableStateOf<DocumentMetadata?>(null) }
 
     Column(
         modifier = Modifier
@@ -81,10 +86,10 @@ fun FilesScreen(
             .padding(horizontal = 16.dp)
     ) {
         Spacer(modifier = Modifier.height(12.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column {
                 Text("Mono Files", style = MaterialTheme.typography.headlineMedium, color = colors.primaryText)
@@ -150,13 +155,18 @@ fun FilesScreen(
                     label = { Text(folder.name) },
                     leadingIcon = { Icon(Icons.Outlined.Folder, null, modifier = Modifier.size(16.dp)) },
                     trailingIcon = {
-                        Icon(
-                            Icons.Outlined.Delete,
-                            contentDescription = "Delete folder",
+                        Box(
                             modifier = Modifier
-                                .size(15.dp)
                                 .clickable { onDeleteFolder(folder.id) }
-                        )
+                                .padding(8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = "Delete folder",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 )
             }
@@ -206,9 +216,9 @@ fun FilesScreen(
                         isTrash = false,
                         onOpen = { onOpenDocument(doc) },
                         onToggleStar = { onToggleStar(doc) },
-                        onRename = { onRename(doc.id, "${doc.title} Renamed") },
+                        onRename = { renameTarget = doc },
                         onDuplicate = { onDuplicate(doc.id) },
-                        onMove = { onMoveToFolder(doc.id, null) },
+                        onMove = { moveTarget = doc },
                         onTrash = { onMoveToTrash(doc.id) },
                         onRestore = {},
                         onDeleteForever = {}
@@ -240,6 +250,60 @@ fun FilesScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showNewFolderDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    renameTarget?.let { doc ->
+        var newTitle by remember(doc.id) { mutableStateOf(doc.title) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename Document") },
+            text = {
+                OutlinedTextField(
+                    value = newTitle,
+                    onValueChange = { newTitle = it },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (newTitle.isNotBlank()) onRename(doc.id, newTitle.trim())
+                    renameTarget = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    moveTarget?.let { doc ->
+        AlertDialog(
+            onDismissRequest = { moveTarget = null },
+            title = { Text("Move to Folder") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        onMoveToFolder(doc.id, null)
+                        moveTarget = null
+                    }) {
+                        Text(if (doc.folderId == null) "• Root Workspace (Current)" else "Root Workspace")
+                    }
+                    state.folders.forEach { f ->
+                        TextButton(onClick = {
+                            onMoveToFolder(doc.id, f.id)
+                            moveTarget = null
+                        }) {
+                            Text(if (doc.folderId == f.id) "• ${f.name} (Current)" else f.name)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { moveTarget = null }) { Text("Close") }
             }
         )
     }

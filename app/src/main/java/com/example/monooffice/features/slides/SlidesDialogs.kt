@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +42,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -234,11 +237,23 @@ fun PresenterModeView(
     val inkStrokes = remember(slideIndex) { mutableStateListOf<List<Offset>>() }
     var activeStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
 
-    val currentId = slideIds.getOrElse(slideIndex) { deck.slides.first().id }
-    val realIdx = deck.slides.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
-    val slide = deck.slides[realIdx]
+    val safeSlides = deck.slides.ifEmpty { listOf(MonoSlide(title = "Blank Slide")) }
+    val currentId = slideIds.getOrElse(slideIndex) { safeSlides.first().id }
+    val realIdx = safeSlides.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+    val slide = safeSlides[realIdx]
     val nextId = slideIds.getOrNull(slideIndex + 1)
-    val nextSlide = nextId?.let { nid -> deck.slides.firstOrNull { it.id == nid } }
+    val nextSlide = nextId?.let { nid -> safeSlides.firstOrNull { it.id == nid } }
+
+    val toneGenerator = remember {
+        runCatching {
+            android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 60)
+        }.getOrNull()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { toneGenerator?.release() }
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -258,30 +273,41 @@ fun PresenterModeView(
     LaunchedEffect(slideIndex, slide.transitionSound) {
         if (slide.transitionSound) {
             runCatching {
-                val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 60)
-                tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 120)
+                toneGenerator?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 120)
             }
         }
     }
 
     val mins = elapsedSec / 60
     val secs = elapsedSec % 60
+    val displayTotal = slideIds.size.coerceAtLeast(1)
 
     Column(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF0A0A0A)).padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier.fillMaxSize().background(Color(0xFF0A0A0A)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = "Slide ${slideIndex + 1}/${slideIds.size} • %02d:%02d (${slideSec}s)".format(mins, secs),
+                text = "Slide ${slideIndex + 1}/$displayTotal • %02d:%02d (${slideSec}s)".format(mins, secs),
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoCodeFont),
-                color = Color(0xFFB0B0B0)
+                color = Color(0xFFB0B0B0),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(end = 6.dp)
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 FilterChip(selected = laserEnabled, onClick = { laserEnabled = !laserEnabled; if (laserEnabled) penEnabled = false }, label = { Text("Laser") })
                 FilterChip(selected = penEnabled, onClick = { penEnabled = !penEnabled; if (penEnabled) laserEnabled = false }, label = { Text("Pen") })
                 FilterChip(selected = captionsEnabled, onClick = { captionsEnabled = !captionsEnabled }, label = { Text("CC") })
-                IconButton(onClick = { onExit(slideSec) }) {
+                IconButton(onClick = { onExit(slideSec) }, modifier = Modifier.minimumInteractiveComponentSize()) {
                     Icon(Icons.Outlined.Close, "Exit Presenter", tint = Color.White)
                 }
             }
@@ -319,8 +345,17 @@ fun PresenterModeView(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Box(modifier = Modifier.fillMaxWidth().aspectRatio(deck.slideSize.aspectRatio)) {
-                slideRenderer(slide, realIdx + 1, deck.slides.size) { elemId ->
+            val ratio = deck.slideSize.aspectRatio.coerceIn(0.4f, 2.5f)
+            val availW = maxWidth
+            val availH = maxHeight
+            val (stageW, stageH) = if (availW / availH.coerceAtLeast(1.dp) > ratio) {
+                (availH * ratio) to availH
+            } else {
+                availW to (availW / ratio)
+            }
+
+            Box(modifier = Modifier.width(stageW).height(stageH)) {
+                slideRenderer(slide, realIdx + 1, safeSlides.size) { elemId ->
                     val target = slide.elements.firstOrNull { it.id == elemId }?.hyperlinkTarget?.toIntOrNull()
                     if (target != null) onJumpSlideNumber(target)
                 }
@@ -339,29 +374,51 @@ fun PresenterModeView(
                 }
             }
             if (laserEnabled) {
+                val safeLaserX = if (laserX.isFinite()) laserX.coerceIn(0f, 1f) else 0.5f
+                val safeLaserY = if (laserY.isFinite()) laserY.coerceIn(0f, 1f) else 0.5f
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .offset { IntOffset((laserX * constraints.maxWidth - 10).roundToInt(), (laserY * constraints.maxHeight - 10).roundToInt()) }
+                        .offset {
+                            IntOffset(
+                                (safeLaserX * constraints.maxWidth - 10).roundToInt(),
+                                (safeLaserY * constraints.maxHeight - 10).roundToInt()
+                            )
+                        }
                         .size(18.dp).clip(CircleShape).background(Color(0xFFE11D48)).border(2.dp, Color.White, CircleShape)
                 )
             }
         }
 
         if (captionsEnabled && slide.speakerNotes.isNotBlank()) {
-            Surface(color = Color(0xCC111827), shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Surface(color = Color(0xCC111827), shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(slide.speakerNotes, color = Color.White, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(8.dp))
             }
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { onStep(-1, slideSec) }, enabled = slideIndex > 0) {
+            Button(
+                onClick = { onStep(-1, slideSec) },
+                enabled = slideIndex > 0,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Icon(Icons.Outlined.ChevronLeft, null); Text("Prev")
             }
             if (nextSlide != null) {
-                Text("Next: ${nextSlide.title}", color = Color(0xFF9CA3AF), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                Text(
+                    "Next: ${nextSlide.title}",
+                    color = Color(0xFF9CA3AF),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                )
             }
-            Button(onClick = { onStep(1, slideSec) }, enabled = slideIndex < slideIds.lastIndex) {
+            Button(
+                onClick = { onStep(1, slideSec) },
+                enabled = slideIndex < slideIds.lastIndex,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text("Next"); Icon(Icons.Outlined.ChevronRight, null)
             }
         }

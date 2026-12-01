@@ -1,6 +1,6 @@
 package com.example.monooffice.features.publish
 
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -65,6 +65,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +73,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -104,9 +106,12 @@ import com.example.monooffice.core.database.SuiteRepository
 import com.example.monooffice.core.database.SuiteWorkspaceEntity
 import com.example.monooffice.core.designsystem.LocalMonoColors
 import com.example.monooffice.core.designsystem.MonoTagChip
+import com.example.monooffice.core.media.MonoBitmapUtils
 import com.example.monooffice.core.printing.MonoPrintHelper
 import com.example.monooffice.core.security.MonoSecurityHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -201,25 +206,34 @@ fun MonoPublishScreen(
     val linkedFlow = remember(pubDoc) { MonoPublishRenderer.resolveLinkedTextFlow(pubDoc) }
     val selectedElement = pubDoc.elements.find { it.id == selectedElementId }
 
-    // Launchers
+    // Launchers (offloaded to Dispatchers.IO)
     val pickPhotoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         val targetId = selectedElementId
         if (uri != null && targetId != null) {
-            runCatching {
-                val assetsDir = File(context.filesDir, "publish_media").apply { mkdirs() }
-                val dest = File(assetsDir, "${UUID.randomUUID()}.jpg")
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    dest.outputStream().use { out -> input.copyTo(out) }
+            scope.launch(Dispatchers.IO) {
+                val destPath = runCatching {
+                    val assetsDir = File(context.filesDir, "publish_media").apply { mkdirs() }
+                    val dest = File(assetsDir, "${UUID.randomUUID()}.jpg")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { out -> input.copyTo(out) }
+                    } ?: error("Cannot read selected image")
+                    dest.absolutePath
+                }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    if (destPath != null) {
+                        val updated = pubDoc.copy(
+                            elements = pubDoc.elements.map { if (it.id == targetId) it.copy(imagePath = destPath) else it }
+                        )
+                        persistDoc(updated)
+                        inspectingElement = updated.elements.find { it.id == targetId }
+                        statusNotice = "Image embedded in frame."
+                    } else {
+                        statusNotice = "Image import failed."
+                    }
                 }
-                val updated = pubDoc.copy(
-                    elements = pubDoc.elements.map { if (it.id == targetId) it.copy(imagePath = dest.absolutePath) else it }
-                )
-                persistDoc(updated)
-                inspectingElement = updated.elements.find { it.id == targetId }
-                statusNotice = "Image embedded in frame."
-            }.onFailure { statusNotice = "Image import failed." }
+            }
         }
     }
 
@@ -227,10 +241,18 @@ fun MonoPublishScreen(
         ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
         if (uri != null) {
-            val ok = context.contentResolver.openOutputStream(uri)?.use { out ->
-                MonoPublishRenderer.exportToPdf(pubDoc, out, pendingPdfMarks)
-            } ?: false
-            statusNotice = if (ok) "Exported ${pubDoc.pages.size}-page PDF." else "PDF export failed."
+            val docSnap = pubDoc
+            val marks = pendingPdfMarks
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        MonoPublishRenderer.exportToPdf(docSnap, out, marks)
+                    } ?: false
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) {
+                    statusNotice = if (ok) "Exported ${docSnap.pages.size}-page PDF." else "PDF export failed."
+                }
+            }
         }
     }
 
@@ -238,21 +260,37 @@ fun MonoPublishScreen(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) {
-            val ok = context.contentResolver.openOutputStream(uri)?.use { out ->
-                MonoPublishRenderer.exportToPngZip(pubDoc, out, pendingPngMarks)
-            } ?: false
-            statusNotice = if (ok) "Exported PNG pages archive (.zip)." else "PNG archive export failed."
+            val docSnap = pubDoc
+            val marks = pendingPngMarks
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        MonoPublishRenderer.exportToPngZip(docSnap, out, marks)
+                    } ?: false
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) {
+                    statusNotice = if (ok) "Exported PNG pages archive (.zip)." else "PNG archive export failed."
+                }
+            }
         }
     }
 
     val exportMopubLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        if (uri != null && currentWs != null) {
-            val ok = context.contentResolver.openOutputStream(uri)?.use { out ->
-                MonoPublishRenderer.exportToMopubZip(currentWs.title, pubDoc, suiteRepository.moshi, out)
-            } ?: false
-            statusNotice = if (ok) "Saved .mopub.zip project package." else "Package save failed."
+        val ws = currentWs
+        if (uri != null && ws != null) {
+            val docSnap = pubDoc
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        MonoPublishRenderer.exportToMopubZip(ws.title, docSnap, suiteRepository.moshi, out)
+                    } ?: false
+                }.getOrDefault(false)
+                withContext(Dispatchers.Main) {
+                    statusNotice = if (ok) "Saved .mopub.zip project package." else "Package save failed."
+                }
+            }
         }
     }
 
@@ -260,26 +298,32 @@ fun MonoPublishScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            if (bytes != null) {
-                val imported = MonoPublishRenderer.importFromMopubZip(
-                    bytes,
-                    File(context.filesDir, "publish_media"),
-                    suiteRepository.moshi
-                )
+            scope.launch(Dispatchers.IO) {
+                val imported = runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    bytes?.let {
+                        MonoPublishRenderer.importFromMopubZip(
+                            it,
+                            File(context.filesDir, "publish_media"),
+                            suiteRepository.moshi
+                        )
+                    }
+                }.getOrNull()
                 if (imported != null) {
                     val (title, importedDoc) = imported
                     val newId = UUID.randomUUID().toString()
-                    scope.launch {
-                        suiteRepository.upsertWorkspace(
-                            SuiteWorkspaceEntity(newId, "PUBLISHER", title, System.currentTimeMillis(), pubAdapter.toJson(importedDoc))
-                        )
+                    suiteRepository.upsertWorkspace(
+                        SuiteWorkspaceEntity(newId, "PUBLISHER", title, System.currentTimeMillis(), pubAdapter.toJson(importedDoc))
+                    )
+                    withContext(Dispatchers.Main) {
                         selectedWsId = newId
                         activePageIndex = 0
                         statusNotice = "Imported $title (.mopub.zip)."
                     }
                 } else {
-                    statusNotice = "Invalid .mopub.zip archive."
+                    withContext(Dispatchers.Main) {
+                        statusNotice = "Invalid .mopub.zip archive."
+                    }
                 }
             }
         }
@@ -411,8 +455,8 @@ fun MonoPublishScreen(
                     label = { Text(ws.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = if (isSel && workspaces.size > 1) {
                         {
-                            IconButton(onClick = { scope.launch { suiteRepository.deleteWorkspace(ws.id) } }, modifier = Modifier.size(18.dp)) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete pub", modifier = Modifier.size(14.dp))
+                            IconButton(onClick = { scope.launch { suiteRepository.deleteWorkspace(ws.id) } }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete pub", modifier = Modifier.size(16.dp))
                             }
                         }
                     } else null
@@ -674,12 +718,14 @@ fun MonoPublishScreen(
                                 Box(modifier = Modifier.fillMaxSize().padding(4.dp)) {
                                     when (el.kind) {
                                         PublishBoxKind.IMAGE -> {
-                                            val bmp = remember(el.imagePath) {
-                                                el.imagePath?.let { File(it) }?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
+                                            val bmp by produceState<Bitmap?>(initialValue = null, el.imagePath) {
+                                                value = withContext(Dispatchers.IO) {
+                                                    el.imagePath?.let { MonoBitmapUtils.decodeSampledBitmap(it, 1024, 1024) }
+                                                }
                                             }
                                             if (bmp != null) {
                                                 Image(
-                                                    bitmap = bmp.asImageBitmap(),
+                                                    bitmap = bmp!!.asImageBitmap(),
                                                     contentDescription = el.title,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize().graphicsLayer {

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -249,7 +250,7 @@ fun MonoOfficeApp(container: MonoAppContainer) {
                                                 MonoLogoMark()
                                                 Column {
                                                     Text("MonoOffice", style = MaterialTheme.typography.titleMedium, color = colors.primaryText)
-                                                    Text("v3.0.0 • 6 Apps", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
+                                                    Text("V1.0 (build #1) • 6 Apps", style = MaterialTheme.typography.labelSmall, color = colors.secondaryText)
                                                 }
                                             }
                                             HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 6.dp))
@@ -504,15 +505,17 @@ private fun OpenDocumentTabsStrip(
                 shape = RoundedCornerShape(6.dp),
                 color = colors.surface,
                 border = BorderStroke(1.dp, colors.border),
-                modifier = Modifier.clickable(onClick = onGoHome)
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onGoHome)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Outlined.Home, contentDescription = "Workspace Home", modifier = Modifier.size(14.dp), tint = colors.accent)
-                    Text("Hub", style = MaterialTheme.typography.labelSmall, color = colors.primaryText)
+                    Icon(Icons.Outlined.Home, contentDescription = "Workspace Home", modifier = Modifier.size(16.dp), tint = colors.accent)
+                    Text("Hub", style = MaterialTheme.typography.labelMedium, color = colors.primaryText)
                 }
             }
 
@@ -526,10 +529,12 @@ private fun OpenDocumentTabsStrip(
                     shape = RoundedCornerShape(6.dp),
                     color = if (isSelected) colors.accentSubtle else colors.surface,
                     border = BorderStroke(1.dp, if (isSelected) colors.accent else colors.border),
-                    modifier = Modifier.clickable { onSelectTab(tab) }
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable { onSelectTab(tab) }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -548,14 +553,17 @@ private fun OpenDocumentTabsStrip(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.width(88.dp)
                         )
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Close tab ${tab.title}",
-                            tint = colors.secondaryText,
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clickable { onCloseTab(tab) }
-                        )
+                        IconButton(
+                            onClick = { onCloseTab(tab) },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Close tab ${tab.title}",
+                                tint = colors.secondaryText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }

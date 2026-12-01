@@ -15,6 +15,7 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import com.example.monooffice.core.media.MonoBitmapUtils
 import com.example.monooffice.engines.monodoc.DocBlock
 import com.example.monooffice.engines.monodoc.DocBlockKind
 import com.example.monooffice.engines.monodoc.MonoDocDocument
@@ -225,7 +226,7 @@ object NotebookProHelper {
     }
 
     fun enhanceScanBitmapFile(srcFile: File, destFile: File): Boolean = runCatching {
-        val src = BitmapFactory.decodeFile(srcFile.absolutePath) ?: return false
+        val src = MonoBitmapUtils.decodeSampledBitmap(srcFile.absolutePath, 1600, 1600) ?: return false
         val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val cm = ColorMatrix().apply {

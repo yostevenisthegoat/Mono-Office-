@@ -467,7 +467,7 @@ object MonoDataEngine {
                 val rel = RelationshipDef(fromTable = "project_tasks", fromColumn = "project_id", toTable = "projects", toColumn = "id")
                 createTable(dbFile, "projects", projFields)
                 createTable(dbFile, "project_tasks", taskFields, listOf(rel))
-                executeSql(dbFile, "INSERT OR IGNORE INTO projects (id, title, status) VALUES (1, 'MonoOffice v3.0', 'Active');")
+                executeSql(dbFile, "INSERT OR IGNORE INTO projects (id, title, status) VALUES (1, 'Mono Office V1.0', 'Active');")
                 executeSql(dbFile, "INSERT OR IGNORE INTO project_tasks (project_id, task_name, hours) VALUES (1, 'Offline Engine QA', 6.5);")
                 meta = meta.copy(
                     tablesMeta = meta.tablesMeta + listOf(DataTableMeta("projects", projFields), DataTableMeta("project_tasks", taskFields)),

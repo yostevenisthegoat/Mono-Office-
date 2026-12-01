@@ -236,7 +236,7 @@ private fun LauncherHeaderSection(
                     .padding(16.dp)
             ) {
                 Text(
-                    text = "MonoOffice v3.0 • $appCount Core Apps",
+                    text = "Mono Office V1.0 • $appCount Core Apps",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = Color(0xFFF5F7FA)
                 )
